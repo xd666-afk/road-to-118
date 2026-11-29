@@ -1,5 +1,5 @@
 import type { Module, Upgrade } from './types';
-export const GAME_VERSION = '0.18.0';
+export const GAME_VERSION = '0.19.0';
 /** Conventional reactors cover H–Xe. The separate accelerator covers Cs–Ba. */
 export const XENON_ELEMENT = 54;
 export const CAESIUM_ELEMENT = 55;
@@ -8,6 +8,19 @@ export const PLAYABLE_ELEMENTS = BARIUM_ELEMENT;
 export const CALCIUM_ELEMENT = 20;
 export const SAVE_VERSION = 9;
 export const ARCHIVE_UNITS = 100;
+const autoPulseUpgrades = [
+  { rate: 2, coins: 500, data: 220 },
+  { rate: 4, coins: 8_000, data: 2_500 },
+  { rate: 8, coins: 48_000, data: 9_000 },
+  { rate: 16, coins: 220_000, data: 32_000 },
+  { rate: 24, coins: 1_200_000, data: 110_000 },
+  { rate: 40, coins: 6_000_000, data: 280_000 },
+  { rate: 60, coins: 35_000_000, data: 650_000 },
+  { rate: 90, coins: 250_000_000, data: 1_400_000 },
+  { rate: 120, coins: 1_800_000_000, data: 2_800_000 },
+];
+export const AUTO_PULSE_BURST_RATE = 16;
+export const autoPulseRate = (level: number) => level === 1 ? 1 : autoPulseUpgrades[level - 2].rate;
 // Benchmarked at discovery against the available instruments. Hard-to-make
 // samples keep smaller goals even near the end of a reactor generation.
 const archiveGoals: Partial<Record<number, number>> = {
@@ -40,16 +53,21 @@ export const MODULES: Record<Module, { name: string; description: string; unlock
   feed: { name: '原料补充', description: '在保留预算内给仪器补样，满负荷时停止。', unlock: 2, coins: 60, data: 30 },
   reaction: { name: '自动反应', description: '批量生产，并为各台仪器编排任务。', unlock: 4, coins: 180, data: 80 },
   allocation: { name: '元素分配', description: '按选定范围自动提交样本并激活能力。', unlock: 7, coins: 3000, data: 500 },
+  autoPulse: { name: '自动碰撞', description: '在实验室为当前运行的容器自动触发碰撞。', unlock: 1, coins: 0, data: 0 },
 };
-export const MODULE_ORDER = ['feed', 'reaction', 'allocation'] as const;
+export const MODULE_ORDER = ['feed', 'reaction', 'allocation', 'autoPulse'] as const;
+const modulePrerequisites: Partial<Record<Module, Module>> = { reaction: 'feed', allocation: 'reaction' };
+export const modulePrerequisite = (key: Module) => modulePrerequisites[key];
 export const MODULE_UPGRADES = {
   feed: [{ coins: 550, data: 240 }, { coins: 8500, data: 2400 }],
   reaction: [{ coins: 1600, data: 720 }, { coins: 28000, data: 8000 }],
   allocation: [{ coins: 8500, data: 1700 }, { coins: 120000, data: 18000 }],
+  autoPulse: autoPulseUpgrades,
 } satisfies Record<Module, { coins: number; data: number }[]>;
 export const feedDiscount = (level: number) => Math.max(0, level - 1) * 15;
 export const filingDataPerSample = (z: number, level: number) => z * Math.max(0, level - 1);
 export const moduleEffect = (key: Module, level: number) => {
+  if (key === 'autoPulse') return `每秒自动碰撞 ${autoPulseRate(level)} 次`;
   if (key === 'feed') return level === 1 ? '自动补样按原价' : `自动补样省 ${feedDiscount(level)}%`;
   if (key === 'reaction') return `批量生产 · I 级 ×${productionParallel(1, level)}，II 级起 ×${productionParallel(2, level)}`;
   return level === 1 ? '按所选范围自动提交' : `各元素前 ${ARCHIVE_UNITS} 份自动提交，每份返还 ${level === 2 ? '1 倍' : '2 倍'}原子序数的研究数据`;

@@ -68,4 +68,27 @@ describe('element collision techniques', () => {
     expect(deserialize(JSON.stringify(legacy)).pulseTech).toEqual({ echoHits: 0, lithium: 0, tried: [] });
     expect(deserialize(JSON.stringify(legacy)).settings.collisionSound).toBe(false);
   });
+
+  it('scales echo data and lithium yield with the equipped reactor', () => {
+    const engine = discoveredLab();
+    for (const sample of engine.state.elements.slice(0, 36)) sample.discovered = true;
+    archive(engine, 2);
+    archive(engine, 3);
+    engine.state.coins = engine.state.data = D('1e14');
+    expect(engine.build(7)).toBe(true);
+    engine.target(7, 36);
+    const reactor = engine.state.reactors[6];
+    reactor.upgrades.atoms = 200;
+    engine.state.modules.reaction = engine.state.automation.reaction = true;
+    const first = engine.manualPulse(7)!;
+    engine.manualPulse(7);
+    const echo = engine.manualPulse(7)!;
+    expect(first.data.gt(12)).toBe(true);
+    expect(echo.data.eq(first.data.mul(2))).toBe(true);
+    engine.state.pulseTech.lithium = LITHIUM_CHARGE;
+    const release = engine.releaseLithium(7)!;
+    expect(release.count).toBeGreaterThan(LITHIUM_SAMPLES);
+    expect(release.count).toBeLessThanOrEqual(120);
+    expect(engine.state.elements[35].inventory.toNumber()).toBe(release.count);
+  });
 });

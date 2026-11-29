@@ -132,3 +132,40 @@ test('the campus operates three facilities, including a scan that survives refre
   await expect(station).toContainText('余 7 次');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
+
+test('the first neon spectrum is optional, works on mobile and records the result', async ({ page }) => {
+  const state = createState(110);
+  state.settings.guideDismissed = true;
+  state.settings.reducedMotion = true;
+  state.elements.slice(0, 10).forEach(row => { row.discovered = true; });
+  state.reactors[0].active = false;
+  state.projects.spectroscopy.built = 1;
+  await page.addInitScript(save => {
+    sessionStorage.setItem('road-to-118.intro-seen', '1');
+    const key = 'road-to-118.save.v1';
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, save);
+  }, serialize(state));
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/#projects/spectroscopy');
+  const title = '氖的首次光谱实验';
+  const entry = page.getByRole('button', { name: title });
+  const dialog = page.getByRole('dialog', { name: title });
+  await entry.click();
+  await dialog.getByRole('button', { name: '稍后再做' }).click();
+  await expect(page.getByLabel('分析样本')).toBeVisible();
+  await entry.click();
+  await expect(dialog.getByRole('button', { name: /确认/ })).toBeDisabled();
+  await dialog.getByRole('slider', { name: '探测器焦距' }).press('End');
+  for (const line of ['585.2 nm', '614.3 nm', '659.4 nm']) await dialog.getByRole('button', { name: line, exact: true }).click();
+  await dialog.getByRole('button', { name: '确认 3/3 条谱线' }).click();
+  await expect(dialog.getByRole('status')).toContainText('没有吻合');
+  await dialog.getByRole('button', { name: '659.4 nm', exact: true }).click();
+  await dialog.getByRole('button', { name: '640.2 nm', exact: true }).click();
+  await dialog.getByRole('button', { name: '确认 3/3 条谱线' }).click();
+  await expect(dialog.getByRole('status')).toContainText('+60 科研点');
+  await dialog.getByRole('button', { name: '返回观测站' }).click();
+  await page.reload();
+  await expect(page.getByText('氖谱线已校准')).toBeVisible();
+  await expect(entry).toHaveCount(0);
+  await expect(page.getByLabel('分析样本')).toBeVisible();
+});

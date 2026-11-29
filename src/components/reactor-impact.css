@@ -11,7 +11,6 @@
   opacity: 0;
   pointer-events: none;
 }
-.mp-gain--technique { color: #c8ffed; font-weight: 700; }
 
 .reactor-impact {
   --impact-color: #ffe5a9;
@@ -170,3 +169,33 @@
   .reactor-impact strong { animation: reactor-reduced-symbol 850ms both; }
   .reactor-impact-halo { animation: none; }
 }
+.reactor-pulse-stream {
+  position: absolute;
+  inset: 13%;
+  pointer-events: none;
+  border-radius: 50%;
+}
+.reactor-pulse-stream i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 22deg, transparent 0 26%, #89e5ef9c 37%, transparent 49% 73%, #f8cc8390 83%, transparent 96%);
+  mask-image: radial-gradient(closest-side, transparent 88%, #000 95%, transparent 100%);
+  animation: reactor-pulse-stream var(--pulse-stream-speed, 1.8s) linear infinite;
+}
+.reactor-pulse-stream i:nth-child(2) {
+  inset: 14%;
+  animation-direction: reverse;
+  opacity: .75;
+}
+.reactor-pulse-stream i:nth-child(3) {
+  inset: 25%;
+  animation: none;
+  mask-image: none;
+  background: radial-gradient(circle, #b8f6ff7d, #7fdcf32b 44%, transparent 70%);
+}
+.reactor-pulse-stream[data-reduced="true"] i { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .reactor-pulse-stream i { animation: none; }
+}
+@keyframes reactor-pulse-stream { to { transform: rotate(1turn); } }

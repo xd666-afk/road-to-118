@@ -152,27 +152,31 @@
 .mp-sparks i:nth-child(3n){background:linear-gradient(to top,transparent,var(--mp-gold))}
 .mp-sparks i:nth-child(3n+1){background:linear-gradient(to top,transparent,var(--mp-ion))}
 
-.mp-gains{
-  position:absolute;
-  left:var(--mp-text-x,0px);
-  top:calc(11px + var(--mp-text-y,0px));
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  gap:1px;
-  transform:translate(-50%,0);
-  white-space:nowrap;
-  opacity:0;
-  text-shadow:0 1px 4px rgba(0,0,0,.8),0 0 14px rgba(0,0,0,.5);
-  animation:mp-gain .86s cubic-bezier(.2,.75,.3,1) forwards;
+.mp-readout {
+  position: absolute;
+  z-index: 3;
+  left: var(--scene-edge, 12px);
+  bottom: 4px;
+  display: grid;
+  gap: 4px;
+  padding: 6px 9px;
+  border: 1px solid #83c9d044;
+  border-radius: 8px;
+  background: #0b1724ed;
+  box-shadow: 0 3px 12px #0005;
+  font: 600 11px/1.3 var(--mono);
+  color: #cce8ee;
+  pointer-events: none;
 }
-.mp-gain{
-  font:700 12px/1.35 var(--mono);
-  letter-spacing:.4px;
-}
-.mp-gain--energy{color:#f2d39c}
-.mp-gain--data{color:#a6e2f6;font-size:11px}
-.mp-fx-group:not(.is-latest) .mp-gains{display:none}
+.mp-readout-title,
+.mp-readout-values,
+.mp-readout-values > span { display: flex; align-items: center; gap: 4px; }
+.mp-readout-title { color: #aad1d9; }
+.mp-readout-values { gap: 10px; white-space: nowrap; }
+.mp-readout-values svg { flex: none; }
+.mp-readout-energy { color: #f2d39c; }
+.mp-readout-data { color: #a6e2f6; }
+.mp-fx-group[data-burst] .mp-ring--echo{border-color:#a6edf4}
 
 /* 减少动态效果：只保留静态亮核与结果文字，不做位移、扩散或全屏闪烁。 */
 .mp-fx-group.is-reduced .mp-core{
@@ -187,11 +191,6 @@
 }
 .mp-fx-group.is-reduced .mp-ring--echo{display:none}
 .mp-fx-group.is-reduced .mp-sparks{display:none}
-.mp-fx-group.is-reduced .mp-gains{
-  opacity:1;
-  transform:translate(-50%,0);
-  animation:none;
-}
 .manual-pulse.is-reduced .mp-combo{animation:none;transition:none}
 @keyframes mp-core{
   0%{opacity:0;transform:scale(.18)}
@@ -212,11 +211,6 @@
   0%{opacity:0;transform:rotate(var(--a)) translateY(-7px) scaleY(.55)}
   18%{opacity:.95}
   100%{opacity:0;transform:rotate(var(--a)) translateY(-31px) scaleY(.15)}
-}
-@keyframes mp-gain{
-  0%{opacity:1;transform:translate(-50%,6px)}
-  72%{opacity:1}
-  100%{opacity:0;transform:translate(-50%,-31px)}
 }
 
 /* 屏幕阅读器专用文本。 */

@@ -122,7 +122,7 @@ describe('automation, offline and saves', () => {
     legacy.elements = legacy.elements.slice(0, 54);
     delete legacy.moduleLevels;
     const loaded = new Engine(deserialize(JSON.stringify(legacy)));
-    expect(loaded.state.moduleLevels).toEqual({ feed: 1, reaction: 1, allocation: 1 });
+    expect(loaded.state.moduleLevels).toEqual({ feed: 1, reaction: 1, allocation: 1, autoPulse: 1 });
     expect(loaded.state.reactors[0].job).toBe('produce');
     expect(loaded.state.automation.feedScope).toBe('all');
 

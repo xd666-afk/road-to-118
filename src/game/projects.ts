@@ -41,7 +41,8 @@ export const SPECTRAL_SECONDS = 8;
 export const STATION_SURGE = 50;
 
 export type ProjectOperations = {
-  scan?: { target: number; level: number; remaining: number };
+  scan?: { target: number; level: number; remaining: number; reward?: Amount };
+  neonCalibrated?: true;
   separationTarget?: number;
   pulseCharge: number;
   pulseHits: number;
@@ -58,6 +59,10 @@ export function knownReactorSample(state: GameState, target: number) {
 export function spectrumReward(target: number, level: number) {
   return (20 + target * 4) * level;
 }
+
+// Three neutral-neon air wavelengths in nm, rounded from the NIST strong-line table.
+export const NEON_REFERENCE_LINES = [585.2, 614.3, 640.2] as const;
+export const NEON_CALIBRATION_REWARD = spectrumReward(PROJECTS_UNLOCK, 1);
 
 export function separationCost(target: number) {
   return 50 * target;
@@ -117,7 +122,15 @@ export function restoreProjectOperations(state: GameState, raw: unknown): Projec
       scan.level > 0 && scan.level <= state.projects.spectroscopy.built &&
       typeof scan.remaining === 'number' && scan.remaining >= 0 && scan.remaining <= SPECTRAL_SECONDS) {
     restored.scan = { target: scan.target, level: scan.level, remaining: scan.remaining };
+    const reward: unknown = scan.reward;
+    if (typeof reward === 'string' && reward.length < 120 && /^\d+(?:\.\d+)?(?:e\+?\d+)?$/i.test(reward)) {
+      const amount = new Big(reward);
+      if (amount.isFinite() && amount.isInteger() && amount.e <= 1e9 &&
+          amount.gte(spectrumReward(scan.target, scan.level))) restored.scan.reward = amount;
+    }
   }
+  if ('neonCalibrated' in raw && raw.neonCalibrated === true && researchCampusUnlocked(state) &&
+      state.projects.spectroscopy.built > 0) restored.neonCalibrated = true;
   if (state.projects.separation.built > 0 && typeof separationTarget === 'number' && knownReactorSample(state, separationTarget)) {
     restored.separationTarget = separationTarget;
   }

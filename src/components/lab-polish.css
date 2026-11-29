@@ -1,9 +1,18 @@
 :root {
-  --panel: #141f2e;
-  --line: #2b3e55;
-  --cream: #edf3fc;
-  --gold: #ffc28b;
-  --muted: #a8b7ca;
+  --surface-glass: #10252cf2;
+  --surface-elevated: #173039;
+  --surface-recessed: #0c1c23;
+  --border-subtle: #36545b;
+  --border-glow: #86c6bf80;
+  --accent-aqua: #9ce5db;
+  --accent-gold: #ffd09d;
+  --text-primary: #edf6f5;
+  --text-muted: #afc7cb;
+  --panel: var(--surface-glass);
+  --line: var(--border-subtle);
+  --cream: var(--text-primary);
+  --gold: var(--accent-gold);
+  --muted: var(--text-muted);
 }
 
 body {
@@ -176,7 +185,7 @@ body {
 .app-shell .mix-control { color: #a9b8cd; }
 
 .app-shell .control-column { min-width: 0; gap: 12px; }
-.app-shell .upgrades-panel { background: linear-gradient(158deg, #1b293d, #111c2d); }
+.app-shell .upgrades-panel { background: linear-gradient(158deg, var(--surface-elevated), var(--surface-recessed)); }
 .app-shell .bulk-control { padding: 0 15px 12px; color: #b8cadd; }
 .app-shell .bulk-control button { background: #121d2b; color: #a8bdd3; min-height: 34px; }
 .app-shell .bulk-control button.selected { background: #507285; color: #f5fbff; }
@@ -184,6 +193,8 @@ body {
 .app-shell .upgrade-icon { color: #a5e2f0; background: #20364d; border-color: #44607b; border-radius: 8px; }
 .app-shell .upgrade-title { font-size: 13px; }
 .app-shell .upgrade-title small, .app-shell .upgrade-effect { color: #aabdce; font-size: 10px; }
+.app-shell .upgrade[data-upgrade-state="affordable"] .upgrade-icon { border-color: var(--border-glow); }
+.app-shell .upgrade[data-upgrade-state="capped"] .buy-button > span { display: none; }
 .app-shell .buy-button {
   min-width: 72px;
   background: linear-gradient(135deg, #49382d, #362a27);
@@ -191,7 +202,10 @@ body {
   color: #ffe0b7;
 }
 .app-shell .buy-button:not(:disabled):hover { background: #684936; border-color: #ffd09b; }
-.app-shell .buy-button:disabled { opacity: 1; color: #9eaebf; background: #182334; border-color: #36475a; }
+.app-shell .buy-button:disabled { opacity: 1; color: var(--text-muted); background: var(--surface-recessed); border-color: var(--border-subtle); }
+.app-shell .buy-button .lucide-plus { color: var(--accent-gold); }
+.app-shell .buy-button:disabled small { color: #e2ae96; }
+.app-shell .buy-button:disabled:not(:has(small)) strong { color: var(--text-muted); }
 .app-shell .buy-button strong { font-size: 13px; }
 .app-shell .reactor-output { background: #101b2b; border-radius: 0 0 11px 11px; padding-block: 12px; }
 .app-shell .reactor-output strong { color: #b6e5ee; }
@@ -213,7 +227,7 @@ body {
   background: radial-gradient(ellipse at 24% 20%, #1d3348, transparent 56%),
     repeating-linear-gradient(0deg, #6890b00c 0 1px, transparent 1px 20px), #111d2d;
 }
-.app-shell .periodic-cell.locked, .app-shell .periodic-cell.version-locked { background: #101b2b; border-color: #2c3f56; }
+.app-shell .periodic-cell.locked, .app-shell .periodic-cell.version-locked { background: var(--surface-recessed); border-color: #2b4149; box-shadow: inset 0 2px 8px #050d146b; }
 .app-shell .periodic-cell.discovered {
   background: color-mix(in srgb, var(--element) 17%, #142237);
   border-color: color-mix(in srgb, var(--element) 45%, #273f56);
@@ -221,8 +235,8 @@ body {
 }
 .app-shell .periodic-cell.archived {
   background: linear-gradient(150deg, color-mix(in srgb, var(--element) 35%, #1a293c), #1e2c3a);
-  border-color: #f1ba83;
-  box-shadow: inset 0 2px #f0ba82;
+  border-color: var(--accent-gold);
+  box-shadow: inset 0 2px #f0ba82, inset 0 0 15px #f1ad6c35, 0 0 8px #f1ad6c22;
 }
 .app-shell .periodic-cell.next { background: #273f52; border-color: #85d9e7; box-shadow: inset 0 0 15px #81dbe326; }
 .app-shell .periodic-cell.next i { color: #a7ecf1; }
@@ -245,8 +259,8 @@ body {
 .app-shell .primary-button:hover:not(:disabled) { background: #ffdab1; }
 .app-shell .secondary-button { color: #dcf0fa; background: #1d3047; border-color: #3b5876; }
 .app-shell .text-button, .app-shell .accent { color: #ade5f1; }
-.app-shell .modal { background: linear-gradient(158deg, #1c2e44, #121f31 42%); border-color: #506d8a; border-radius: 13px; }
-.app-shell .modal::backdrop { background: #060d19ca; }
+.app-shell .modal { background: linear-gradient(158deg, var(--surface-elevated), var(--surface-recessed)); color: var(--text-primary); border-color: var(--border-glow); border-radius: 13px; }
+.app-shell .modal::backdrop { background: #050f17b8; }
 .app-shell .modal :is(.knowledge-status, .inventory-block) { border-color: #3a566e; }
 
 @media (max-width: 1000px) {

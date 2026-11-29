@@ -1,0 +1,19 @@
+.neon-experiment { display: grid; gap: 12px; color: #c3d6db; font-size: 13px; line-height: 1.55; }
+.neon-experiment p { margin: 0; }
+.neon-focus { display: grid; gap: 2px; color: #e8f1ef; }
+.neon-focus span, .neon-scale { display: flex; justify-content: space-between; }
+.neon-focus input { width: 100%; min-height: 30px; accent-color: #9de0d7; }
+.neon-spectrum { position: relative; overflow: hidden; height: clamp(56px, 14svh, 96px); border: 1px solid #385362; border-radius: 6px; background: #071019; }
+.neon-line { position: absolute; inset-block: 9px; width: 3px; background: currentColor; box-shadow: 0 0 8px currentColor; filter: blur(var(--line-blur)); }
+.neon-line[data-selected=true] { width: 4px; outline: 1px solid #fff8db; }
+.neon-scale { margin-top: -9px; color: #a4bac3; font: 11px var(--mono); }
+.neon-reference strong { color: #ffd6a4; margin-right: 4px; }
+.neon-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.neon-choices button { min-height: 44px; padding: 4px; font: 12px var(--mono); white-space: nowrap; }
+.neon-choices button[aria-pressed=true] { border-color: #9de0d7; color: #e1fff7; background: #274947; }
+.neon-focus-hint, .neon-note { color: #a2bdc6; }
+.neon-note { font-size: 11px; }
+.neon-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
+.neon-actions button { min-height: 44px; }
+.neon-result { display: flex; align-items: center; gap: 8px; color: #a2edcd; }
+.neon-experiment a { color: #abdcd7; width: fit-content; }

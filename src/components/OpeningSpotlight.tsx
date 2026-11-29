@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, Atom, Check } from 'lucide-react';
+import { ArrowRight, Atom } from 'lucide-react';
 import './opening-spotlight.css';
 
 export type SpotlightStep = {
@@ -8,23 +8,24 @@ export type SpotlightStep = {
   number: number;
   title: string;
   detail: string;
+  objective?: string;
   target?: string;
   done?: string;
   status?: string;
   waiting?: boolean;
+  locate?: { destination: 'lab' | 'research' | 'table'; target: string };
 };
 
 const HOLD_MS = 620;
 const FADE_MS = 230;
 
-export default function OpeningSpotlight({ step, total, reduced, onBegin, onSkip, onManageSaves, onFinish }: {
+export default function OpeningSpotlight({ step, total, reduced, onBegin, onSkip, onManageSaves }: {
   step?: SpotlightStep;
   total: number;
   reduced: boolean;
   onBegin: () => void;
   onSkip: () => void;
   onManageSaves: () => void;
-  onFinish: () => void;
 }) {
   const [shown, setShown] = useState(step);
   const [fading, setFading] = useState(false);
@@ -99,17 +100,23 @@ export default function OpeningSpotlight({ step, total, reduced, onBegin, onSkip
       const within = (value: number, limit: number) => Math.max(gutter, Math.min(value, limit - gutter));
       let x = within(bounds.left + (bounds.width - noteWidth) / 2, width - noteWidth);
       let y = bounds.top - noteHeight - gap;
+      let caret = 'bottom';
       if (y < gutter) {
-        if (bounds.bottom + gap + noteHeight <= height - gutter) y = bounds.bottom + gap;
+        if (bounds.bottom + gap + noteHeight <= height - gutter) { y = bounds.bottom + gap; caret = 'top'; }
         else if (fitsBeside) {
-          x = bounds.right + gap + noteWidth <= width - gutter ? bounds.right + gap : bounds.left - gap - noteWidth;
+          const right = bounds.right + gap + noteWidth <= width - gutter;
+          x = right ? bounds.right + gap : bounds.left - gap - noteWidth;
+          caret = right ? 'left' : 'right';
           y = within(bounds.top + (bounds.height - noteHeight) / 2, height - noteHeight);
-        } else y = bounds.top > height - bounds.bottom ? gutter : height - noteHeight - gutter;
+        } else { y = bounds.top > height - bounds.bottom ? gutter : height - noteHeight - gutter; caret = 'none'; }
       }
+      hint.dataset.caret = caret;
       const next = {
         '--guide-x': `${bounds.left}px`, '--guide-y': `${bounds.top}px`,
         '--guide-width': `${bounds.width}px`, '--guide-height': `${bounds.height}px`,
         '--hint-x': `${x}px`, '--hint-y': `${y}px`,
+        '--caret-x': `${Math.max(14, Math.min(noteWidth - 14, bounds.left + bounds.width / 2 - x))}px`,
+        '--caret-y': `${Math.max(14, Math.min(noteHeight - 14, bounds.top + bounds.height / 2 - y))}px`,
       } as CSSProperties;
       setLayout(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
     }
@@ -130,24 +137,6 @@ export default function OpeningSpotlight({ step, total, reduced, onBegin, onSkip
     if (root) observer.observe(root);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
-
-    // The practice item moves independently of the laboratory layout while falling.
-    let frame = 0;
-    if (id === 'drop' && !reduced) {
-      let started: number | undefined;
-      const track = (now: number) => {
-        started ??= now;
-        place();
-        if (now - started < 1250) frame = requestAnimationFrame(track);
-      };
-      frame = requestAnimationFrame(track);
-    }
-    const flight = id === 'drop' ? target?.parentElement : undefined;
-    const phaseObserver = flight && new MutationObserver(place);
-    if (flight && phaseObserver) {
-      phaseObserver.observe(flight, { attributes: true, attributeFilter: ['data-phase'] });
-      flight.addEventListener('animationend', place);
-    }
 
     const keepTarget = (event: Event) => {
       const node = event.target;
@@ -178,9 +167,6 @@ export default function OpeningSpotlight({ step, total, reduced, onBegin, onSkip
 
     return () => {
       observer.disconnect();
-      phaseObserver?.disconnect();
-      flight?.removeEventListener('animationend', place);
-      cancelAnimationFrame(frame);
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
       document.removeEventListener('pointerdown', keepTarget, true);
@@ -196,29 +182,29 @@ export default function OpeningSpotlight({ step, total, reduced, onBegin, onSkip
 
   if (!current) return null;
   const welcome = current.id === 'welcome';
-  const card = welcome || current.id === 'done';
   const done = pending && step ? current.done : undefined;
   const className = fading ? step ? ' opening-spotlight--switching' : ' opening-spotlight--closing' : '';
   return createPortal(
     <div className={`opening-spotlight${className}`} style={layout} data-step={current.id} data-reduced={reduced}>
-      {card ? <div className="opening-spotlight__welcome-shade">
-        <section className="opening-spotlight__welcome" role="dialog" aria-modal="true" aria-labelledby="opening-welcome-title" aria-describedby="opening-welcome-body">
-          <div className="opening-spotlight__welcome-icon">{welcome ? <Atom size={24} aria-hidden="true"/> : <Check size={24} aria-hidden="true"/>}</div>
+      {welcome ? <div className="opening-spotlight__welcome-shade">
+        <section className="opening-spotlight__welcome" role="dialog" aria-modal="true" aria-labelledby="opening-welcome-title" aria-describedby={current.objective ? 'opening-welcome-body opening-welcome-objective' : 'opening-welcome-body'}>
+          <div className="opening-spotlight__welcome-icon"><Atom size={24} aria-hidden="true"/></div>
           <h2 id="opening-welcome-title">{current.title}</h2>
           <p id="opening-welcome-body">{current.detail}</p>
-          <button ref={primary} type="button" className="primary-button" onClick={welcome ? onBegin : onFinish}>
-            {welcome ? '开始引导' : '完成引导'}<ArrowRight size={16} aria-hidden="true"/>
+          {current.objective && <p id="opening-welcome-objective">{current.objective}</p>}
+          <button ref={primary} type="button" className="primary-button" onClick={onBegin}>
+            开始引导<ArrowRight size={16} aria-hidden="true"/>
           </button>
-          {welcome && <div className="opening-spotlight__links">
+          <div className="opening-spotlight__links">
             <button ref={saves} type="button" className="text-button" onClick={onManageSaves}>管理存档</button>
             <button ref={skip} type="button" className="text-button" onClick={onSkip}>跳过引导</button>
-          </div>}
+          </div>
         </section>
       </div> : <>
         <div className="opening-spotlight__ring" aria-hidden="true"/>
         <section ref={note} id="opening-note" className="opening-spotlight__note" aria-label="新手实验引导">
           <div aria-live="polite">
-            <span>第 {current.number} 步 / 共 {total} 步</span>
+            <GuideProgress number={current.number} total={total}/>
             <h2>{current.title}</h2>
             <p id="opening-note-body">{done ?? current.detail}</p>
           </div>
@@ -230,4 +216,36 @@ export default function OpeningSpotlight({ step, total, reduced, onBegin, onSkip
     </div>,
     document.body,
   );
+}
+
+function GuideProgress({ number, total }: { number: number; total: number }) {
+  return <div className="guide-progress">
+    <span>{number}/{total}</span>
+    <progress aria-label="新手引导进度" value={number} max={total}/>
+  </div>;
+}
+
+export function GuidePill({ step, total, onLocate, onSkip, onFinish }: {
+  step: SpotlightStep;
+  total: number;
+  onLocate: () => void;
+  onSkip: () => void;
+  onFinish: () => void;
+}) {
+  return <section className="guide-pill" data-step={step.id} aria-label="新手实验引导">
+    <GuideProgress number={step.number} total={total}/>
+    <div className="guide-pill__content">
+      <div className="guide-pill__copy">
+        <h2>{step.title}</h2>
+        <p>{step.detail}</p>
+        {step.status && <small>{step.status}</small>}
+      </div>
+      <div className="guide-pill__actions">
+        {step.id === 'done' ? <button type="button" className="text-button" onClick={onFinish}>完成引导</button> : <>
+          {(step.locate || step.target) && <button type="button" className="text-button" onClick={onLocate}>定位</button>}
+          <button type="button" className="text-button" onClick={onSkip}>跳过引导</button>
+        </>}
+      </div>
+    </div>
+  </section>;
 }

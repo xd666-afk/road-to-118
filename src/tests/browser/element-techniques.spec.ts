@@ -14,7 +14,10 @@ test('first discovery lights the observation window and offers a three-click hel
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now + 1000);
-  await page.addInitScript(({ key, text }) => localStorage.setItem(key, text), { key: SAVE, text: serialize(s, now + 1000) });
+  await page.addInitScript(({ key, text }) => {
+    sessionStorage.setItem('road-to-118.intro-seen', '1');
+    localStorage.setItem(key, text);
+  }, { key: SAVE, text: serialize(s, now + 1000) });
   await page.goto('/');
   await page.clock.runFor(250);
   await expect(page.locator('.reactor-impact[data-kind="discovery"] strong')).toHaveText('He');
@@ -30,7 +33,7 @@ test('first discovery lights the observation window and offers a three-click hel
   }
   await expect(trial).toContainText('试用完成');
   await expect(page.locator('.scene-aperture .reactor-impact')).toHaveAttribute('data-kind', 'echo');
-  await expect(page.locator('.mp-fx-group.is-latest')).toContainText('氦回波');
+  await expect(page.getByRole('group', { name: '碰撞读数' })).toContainText('氦回波');
   await trial.getByRole('button', { name: '继续实验' }).click();
   await expect(trial).toHaveCount(0);
   await expect(page.getByRole('progressbar', { name: '氦回波进度' })).toHaveCount(0);
@@ -47,7 +50,10 @@ test('lithium preview and permanent charge release real samples to different ele
   await page.setViewportSize({ width: 320, height: 640 });
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now + 1000);
-  await page.addInitScript(({ key, text }) => { if (!localStorage.getItem(key)) localStorage.setItem(key, text); }, { key: SAVE, text: serialize(s, now + 1000) });
+  await page.addInitScript(({ key, text }) => {
+    sessionStorage.setItem('road-to-118.intro-seen', '1');
+    if (!localStorage.getItem(key)) localStorage.setItem(key, text);
+  }, { key: SAVE, text: serialize(s, now + 1000) });
   await page.goto('/');
   await openLabPanel(page, 'archive');
   await page.locator('[data-z="3"]').click();

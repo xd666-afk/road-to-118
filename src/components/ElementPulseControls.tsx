@@ -9,6 +9,7 @@ interface Props {
   echo?: number;
   lithium?: number;
   canRelease: boolean;
+  releaseSamples?: number;
   releaseHint: string;
   onRelease: () => void;
   onChooseTarget?: () => void;
@@ -16,7 +17,7 @@ interface Props {
 }
 
 export default function ElementPulseControls(props: Props) {
-  const { trial, echo, lithium, canRelease, releaseHint, onRelease, onChooseTarget, onCloseTrial } = props;
+  const { trial, echo, lithium, canRelease, releaseSamples, releaseHint, onRelease, onChooseTarget, onCloseTrial } = props;
   if (trial) {
     const helium = trial.z === 2;
     const count = helium ? ECHO_HITS : TRIAL_LITHIUM_CHARGE;
@@ -51,7 +52,7 @@ export default function ElementPulseControls(props: Props) {
       aria-label={onChooseTarget ? '选择蓄能样本目标' : '释放锂蓄能'} aria-description={releaseHint}
       disabled={!canRelease && !onChooseTarget} onClick={onChooseTarget ?? onRelease}>
       <HudRing label="锂蓄能进度" value={lithium} max={LITHIUM_CHARGE}><BatteryCharging size={17} aria-hidden="true"/></HudRing>
-      <span><strong>锂蓄能</strong><small>{canRelease ? '释放样本' : onChooseTarget ? '选择目标' : `${lithium}/${LITHIUM_CHARGE}`}</small></span>
+      <span><strong>锂蓄能</strong><small>{canRelease ? `释放 ${releaseSamples} 份` : onChooseTarget ? '选择目标' : `${lithium}/${LITHIUM_CHARGE}`}</small></span>
     </button>}
   </section>;
 }

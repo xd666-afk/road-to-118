@@ -8,7 +8,7 @@ const target = (name: string) => `[data-guide-target="${name}"]`;
 const chamber = '[data-opening-target="charge"]';
 const openingSteps: Record<OpeningStep, Omit<SpotlightStep, 'id'>> = {
   start: { number: 1, target: '[data-opening-target="start"]', title: '启动反应容器', detail: '点击高亮的「开始实验」，让容器运转起来。', done: '仪器开始运行了。' },
-  charge: { number: 2, target: chamber, title: '亲手触发碰撞', detail: '点击反应容器图片中的任意位置。每次碰撞都会给你碰撞能和研究数据，攒够 5 碰撞能即可补样。', done: '碰撞能已就绪。' },
+  charge: { number: 2, target: chamber, title: '亲手触发碰撞', detail: '点击容器获得资源。攒够 5 碰撞能后，再点击一次进入补样。', done: '碰撞能已就绪。' },
   sample: { number: 3, target: '[data-opening-target="sample"]', title: '补充氢样本', detail: '点击购买按钮，用 5 碰撞能补充氢样本。更多样本能提高实验速度。', done: '已补充一份氢样本。' },
   explore: { number: 4, target: target('explore'), title: '合成第一份氦', detail: '点击「探索 He」，容器会改做氦实验。' },
 };
@@ -20,6 +20,7 @@ export function spotlightStep(state: GameState, lesson: LabGuideStep | undefined
   if (opening?.step === 'welcome') return {
     id: 'welcome', number: 0, title: '欢迎来到《通往118》',
     detail: '我是你的实验助手。跟着高亮的位置，从第一次碰撞开始，合成氦、建造仪器，再收录第一个元素。',
+    objective: '本游戏旨在通过互动实验，帮助玩家了解元素的形成过程及其基本性质，并激发对化学的兴趣。',
   };
   if (opening?.step === 'helium' && !state.settings.guideDismissed) return {
     id: 'helium', number: 4, title: '正在合成氦', detail: '等容器完成这一次实验，氦的发现卡片就会出现。',
@@ -34,7 +35,7 @@ export function spotlightStep(state: GameState, lesson: LabGuideStep | undefined
   const reactor = state.reactors[focus - 1];
   const first = state.reactors[0];
   const lab = tab === 'lab';
-  const continueInLab = { ...base, id: `${lesson.id}-lab`, target: target('lab'), detail: '点击「实验室」，继续动手实验。' };
+  const continueInLab = { ...base, id: `${lesson.id}-lab`, target: target('lab'), detail: '返回实验室继续这一步。' };
   const atChamber = reactor.active ? chamber : target('reactor-status');
   if (lesson.id === 'done') return { ...base, title: '新手引导完成' };
 
@@ -57,7 +58,7 @@ export function spotlightStep(state: GameState, lesson: LabGuideStep | undefined
     if (!lab) return continueInLab;
     const hydrogen = state.elements[0];
     const remaining = ARCHIVE_UNITS - hydrogen.deposited;
-    if (hydrogen.inventory.gte(remaining)) return { ...base, target: target('archive'), detail: '点击周期表里的氢（H），打开档案并提交样本。' };
+    if (hydrogen.inventory.gte(remaining)) return { ...base, target: target('archive'), locate: { destination: 'table', target: target('archive') }, detail: '打开周期表里的氢（H），提交样本。' };
     if (first.active && first.target === 1) return {
       ...base, id: 'archive-wait', target: atChamber, detail: 'I 级容器正在生产氢，库存够了就可以提交。等待时可以手动碰撞。',
       status: `氢库存 ${hydrogen.inventory.floor().toNumber()} / ${remaining}`,
@@ -73,7 +74,7 @@ export function spotlightStep(state: GameState, lesson: LabGuideStep | undefined
     if (!lab) return { ...step, id: `${step.id}-lab`, target: target('lab'), detail: '点击「实验室」返回容器。' };
     return { ...step, target: atChamber, detail: reactor.active ? '点击反应容器积累碰撞能和研究数据。运行中的容器也会自动产出。' : '点击状态按钮，启动容器积累资源。' };
   }
-  if (tab !== 'research') return { ...base, id: `${lesson.id}-research`, target: target('research'), detail: '材料已备齐。点击「科研」找到这项研发。' };
   const control = lesson.id === 'build' ? 'build' : lesson.id === 'feed' ? 'module-feed' : 'module-reaction';
+  if (tab !== 'research') return { ...base, id: `${lesson.id}-research`, locate: { destination: 'research', target: target(control) }, detail: '材料已备齐，前往科研完成研发。' };
   return { ...base, target: target(control) };
 }

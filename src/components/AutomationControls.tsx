@@ -1,6 +1,6 @@
-import { ArrowDownToLine, Atom, ChevronRight, Layers3 } from 'lucide-react';
+import { ArrowDownToLine, Atom, ChevronRight, Layers3, MousePointer2 } from 'lucide-react';
 import { ELEMENTS, element } from '../data/elements';
-import { MODULES, MODULE_ORDER, MODULE_UPGRADES, REACTORS, XENON_ELEMENT, moduleEffect } from '../game/config';
+import { MODULES, MODULE_ORDER, MODULE_UPGRADES, REACTORS, XENON_ELEMENT, moduleEffect, modulePrerequisite } from '../game/config';
 import type { Engine } from '../game/engine';
 import { INDUSTRY_DISCOUNT, industryUpgradePrice } from '../game/experiments';
 import { D, format } from '../game/numbers';
@@ -12,17 +12,18 @@ type IndustryProps = {
   act: (change: (engine: Engine) => void) => void;
 };
 
-const moduleIcons = { feed: Layers3, reaction: Atom, allocation: ArrowDownToLine };
+const moduleIcons = { feed: Layers3, reaction: Atom, allocation: ArrowDownToLine, autoPulse: MousePointer2 };
 
-export function IndustryModules({ state, max, act }: IndustryProps) {
+export function IndustryModules({ state, max, act, pausedForGuide }: IndustryProps & { pausedForGuide: boolean }) {
   const fmt = (value: number) => format(value, state.settings.scientific);
   return <div className="module-grid">
-    {MODULE_ORDER.map((key, index) => {
+    {MODULE_ORDER.map(key => {
       const info = MODULES[key], Icon = moduleIcons[key];
       const built = state.modules[key], level = state.moduleLevels[key];
       const next = industryUpgradePrice(state, key);
       const cost = built ? next : info;
-      const prior = index === 0 || state.modules[MODULE_ORDER[index - 1]];
+      const prerequisite = modulePrerequisite(key);
+      const prior = !prerequisite || state.modules[prerequisite];
       const canResearch = prior && max >= info.unlock;
       const canAfford = !!cost && state.coins.gte(cost.coins) && state.data.gte(cost.data);
       const enabled = state.automation[key];
@@ -32,6 +33,7 @@ export function IndustryModules({ state, max, act }: IndustryProps) {
         {built && <div className="module-current">
           <strong>等级 {level} / {MODULE_UPGRADES[key].length + 1}</strong>
           <small>{moduleEffect(key, level)}</small>
+          {key === 'autoPulse' && pausedForGuide && <small>完成或跳过引导后生效。</small>}
         </div>}
         {built && <button className={`toggle-button ${enabled ? 'on' : ''}`} aria-pressed={enabled}
           onClick={() => act(e => { e.state.automation[key] = !enabled; })}>

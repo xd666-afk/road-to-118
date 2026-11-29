@@ -66,11 +66,12 @@ export function deserialize(text: string): GameState {
   if (!s.reactors[0].built || s.reactors.some(r => r.built && !s.elements[REACTORS[r.id - 1].unlock - 1].discovered)) throw new Error('设备开放状态不正确。');
   if (!raw.modules || !raw.automation || !raw.stats) throw new Error('存档缺少工业或统计数据。');
   for (const key of MODULE_ORDER) {
-    s.modules[key] = bool(raw.modules[key]);
-    s.automation[key] = bool(raw.automation[key]);
+    s.modules[key] = key === 'autoPulse' || bool(raw.modules[key]);
+    s.automation[key] = key === 'autoPulse' && raw.automation[key] === undefined ? false : bool(raw.automation[key]);
     if (s.automation[key] && !s.modules[key]) throw new Error('工业模块尚未研发。');
     if (raw.saveVersion >= 5) {
-      const level = num(raw.moduleLevels?.[key], MODULE_UPGRADES[key].length + 1);
+      const savedLevel = raw.moduleLevels?.[key];
+      const level = num(key === 'autoPulse' && savedLevel === undefined ? 1 : savedLevel, MODULE_UPGRADES[key].length + 1);
       if (!Number.isInteger(level) || level < 1 || (level > 1 && !s.modules[key])) throw new Error('工业模块等级无效。');
       s.moduleLevels[key] = level;
     }
@@ -108,6 +109,7 @@ export function deserialize(text: string): GameState {
   if (raw.settings && typeof raw.settings === 'object') {
     s.settings.scientific = raw.settings.scientific === true; s.settings.reducedMotion = raw.settings.reducedMotion === true; s.settings.guideDismissed = raw.settings.guideDismissed === true;
     s.settings.collisionSound = raw.settings.collisionSound === true;
+    s.settings.backgroundMusic = raw.settings.backgroundMusic !== false;
     s.settings.handsOnGuide = raw.settings.handsOnGuide === true || (raw.settings.handsOnGuide === undefined && !!raw.firstRun);
     s.settings.mix = Array.isArray(raw.settings.mix) ? [...new Set<number>(raw.settings.mix.filter((z: unknown) => typeof z === 'number' && Number.isInteger(z) && z >= 1 && z <= max))].slice(0, PLAYABLE_ELEMENTS) : [1];
     if (!s.settings.mix.length) s.settings.mix = [1];

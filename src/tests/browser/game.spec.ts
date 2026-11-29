@@ -328,7 +328,7 @@ test('I–VIII each load an integrated scene with a visible window and support p
     expect(artBox.width).toBeCloseTo(artBox.height, 0);
     expect(area).toEqual(await device.boundingBox());
     await pulse.click({ position: { x: 10, y: area.height / 2 } });
-    await expect(device.locator('.mp-fx-group.is-latest')).toContainText('碰撞能');
+    await expect(device.getByRole('group', { name: '碰撞读数' })).toContainText('碰撞能');
   }
   await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '科研' }).click();
   expect(sources.size).toBe(8);

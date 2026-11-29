@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
-import { laboratoryBonuses } from '../game/abilityProgress';
+import { laboratoryBonuses, spectrumReportReward } from '../game/abilityProgress';
 import { acceleratorSegments } from '../game/accelerator';
 import { createState, Engine } from '../game/engine';
 import { D } from '../game/numbers';
-import { projectBonus, projects, separationBonus } from '../game/projects';
+import { NEON_CALIBRATION_REWARD, NEON_REFERENCE_LINES, projectBonus, projects, separationBonus } from '../game/projects';
 import { deserialize, serialize } from '../game/save';
 
 function discoverThrough(engine: Engine, z: number) {
@@ -101,6 +101,39 @@ test('a paid spectrum scan resumes after reload and can be claimed once', () => 
   expect(engine.state.data.toNumber()).toBe(28);
 });
 
+test('neon calibration requires the finished probe and rewards a correct match only once', () => {
+  const engine = new Engine(createState(29));
+  discoverThrough(engine, 10);
+  engine.state.data = D(80);
+  expect(engine.calibrateNeonSpectrum(NEON_REFERENCE_LINES)).toBe(false);
+  expect(engine.fundProject('spectroscopy', 0)).toBe(80);
+  expect(engine.calibrateNeonSpectrum([585.2, 614.3, 659.4])).toBe(false);
+  expect(engine.state.data.isZero()).toBe(true);
+  expect(engine.calibrateNeonSpectrum([...NEON_REFERENCE_LINES].reverse())).toBe(true);
+  const restored = new Engine(deserialize(serialize(engine.state)));
+  expect(restored.state.projectOperations.neonCalibrated).toBe(true);
+  expect(restored.calibrateNeonSpectrum(NEON_REFERENCE_LINES)).toBe(false);
+  expect(restored.state.data.toNumber()).toBe(NEON_CALIBRATION_REWARD);
+});
+
+test('spectrum scans capture the lab data rate when started and keep that payout through reload', () => {
+  let engine = new Engine(createState(30));
+  discoverThrough(engine, 18);
+  engine.state.projects.spectroscopy.built = 3;
+  engine.state.reactors[0].target = 1;
+  engine.state.reactors[0].upgrades.atoms = 50;
+  engine.state.elements[17].inventory = engine.state.elements[17].totalProduced = D(8);
+  const reward = spectrumReportReward(engine.state, 18, 3);
+  expect(reward.gt(276)).toBe(true);
+  expect(engine.startSpectrumScan(18)).toBe(true);
+  engine.state.reactors[0].active = false;
+  engine = new Engine(deserialize(serialize(engine.state)));
+  expect(engine.state.projectOperations.scan?.reward?.eq(reward)).toBe(true);
+  engine.step(8);
+  expect(engine.claimSpectrumScan()).toBe(true);
+  expect(engine.state.data.eq(reward)).toBe(true);
+});
+
 test('pre-Ne saves keep old optical construction and pause project operations until Ne', () => {
   const original = new Engine(createState(28));
   discoverThrough(original, 4);
@@ -160,7 +193,7 @@ test('supply station charges only on accepted clicks and saves unused boosts', (
   expect(engine.manualPulse(1)?.stationCharged).toBe(true);
   expect(engine.releaseStationPulse()).toBe(true);
   expect(engine.releaseStationPulse()).toBe(false);
-  expect(engine.manualPulse(1)?.energy.minus(normal).toNumber()).toBe(1);
+  expect(engine.manualPulse(1)?.energy.eq(normal.mul(1.5))).toBe(true);
   engine = new Engine(deserialize(serialize(engine.state)));
   expect(engine.state.projectOperations).toMatchObject({ pulseCharge: 0, pulseHits: 7 });
   for (let hit = 0; hit < 7; hit++) expect(engine.manualPulse(1)?.stationBoosted).toBe(true);

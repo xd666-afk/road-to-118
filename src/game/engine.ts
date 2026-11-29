@@ -1,29 +1,29 @@
 import { D, Big, finiteNumber } from './numbers';
 import type { Amount } from './numbers';
-import { laboratoryBonuses } from './abilityProgress';
+import { laboratoryBonuses, lithiumSampleYield, spectrumReportReward } from './abilityProgress';
 import { discoveryPreparation, discoveryStage, hasCalibration, isCalibrationSpecimen, observationProgress, observationRate, stageReadiness } from './discovery';
-import { ACHIEVEMENTS, ARCHIVE_UNITS, BARIUM_ELEMENT, CAESIUM_ELEMENT, CALCIUM_ELEMENT, MODULES, MODULE_ORDER, OFFLINE_LIMIT, PLAYABLE_ELEMENTS, REACTORS, SAVE_VERSION, XENON_ELEMENT, archiveUnits, feedDiscount, filingDataPerSample, productionParallel } from './config';
+import { ACHIEVEMENTS, ARCHIVE_UNITS, BARIUM_ELEMENT, CAESIUM_ELEMENT, CALCIUM_ELEMENT, MODULES, OFFLINE_LIMIT, PLAYABLE_ELEMENTS, REACTORS, SAVE_VERSION, XENON_ELEMENT, archiveUnits, feedDiscount, filingDataPerSample, modulePrerequisite, productionParallel } from './config';
 import { coinPerEvent, eventRate, firstDiscoveryRate, maxAffordable, price, probability, usefulAtomPurchase } from './economy';
 import { poisson, random, waitingHazard } from './rng';
 import type { GameState, Module, Notice, ReactorJob, ReactorState, Upgrade, WorkMode } from './types';
 import { element } from '../data/elements';
 import { acceleratorBatch, acceleratorReadiness, acceleratorSegments, acceleratorSweep, activeAcceleratorTarget, bariumBeamOffset, segmentReadiness, type AcceleratorTarget } from './accelerator';
 import { PULSE_BOOST_MS, PULSE_BOOSTS, PULSE_DROP_MS, PULSE_DROP_RETRACT_MS, type PulseBoostKind, type PulseDrop } from './pulseBoosts';
-import { canTryTechnique, ECHO_DATA_LIMIT, ECHO_HITS, LITHIUM_CHARGE, LITHIUM_SAMPLES, TRIAL_ECHO_DATA, TRIAL_LITHIUM_SAMPLES, type TechniqueElement } from './pulseTechniques';
+import { canTryTechnique, ECHO_EXTRA_DATA_MULTIPLIER, ECHO_HITS, LITHIUM_CHARGE, LITHIUM_SAMPLES, TRIAL_ECHO_DATA, TRIAL_LITHIUM_SAMPLES, type TechniqueElement } from './pulseTechniques';
 import { advanceSampleContract, assignedToSample, isSampleAnswer, isSampleRoute, sampleAnswer, sampleReady, SAMPLE_GUESS_BONUS, SAMPLE_ROUTES, type SampleAnswer, type SampleRoute } from './sampleContract';
 import { availableIndustryUpgrade, EXPERIMENT_SECONDS, experimentProduction, industryUpgradePrice, isOfferAvailable, nextExperimentRound, NEXT_EXPERIMENT_SECONDS, productionPlans, type ExperimentBoard, type ExperimentOffer } from './experiments';
-import { knownReactorSample, projectBonus, projects, pulseStationLimits, researchCampusUnlocked, researchContribution, separationBonus, separationCost, SPECTRAL_SAMPLES, SPECTRAL_SECONDS, spectrumReward, STATION_SURGE, type ProjectId } from './projects';
+import { knownReactorSample, NEON_CALIBRATION_REWARD, NEON_REFERENCE_LINES, projectBonus, projects, pulseStationLimits, researchCampusUnlocked, researchContribution, separationBonus, separationCost, SPECTRAL_SAMPLES, SPECTRAL_SECONDS, spectrumReward, STATION_SURGE, type ProjectId } from './projects';
 
 export function createState(seed = Date.now() >>> 0, now = Date.now()): GameState {
   const s: GameState = {
     saveVersion: SAVE_VERSION, savedAt: now, elapsed: 0, seed, rng: seed >>> 0, coins: D(0), data: D(0),
     reactors: REACTORS.map(({ id }) => ({ id, built: id === 1, active: true, target: 2, exploring: false, job: 'manual', upgrades: { atoms: 0, speed: 0, yield: 0, capacity: 0 }, events: D(0), discoveryHazard: 1, productionRemainder: D(0), eventRemainder: D(0) })),
     elements: Array.from({ length: PLAYABLE_ELEMENTS }, (_, i) => ({ discovered: i === 0, inventory: D(0), deposited: 0, archived: false, firstDiscoveredAt: i === 0 ? 0 : null, firstDiscoveredReactor: i === 0 ? 1 : null, totalProduced: D(0) })),
-    modules: { feed: false, reaction: false, allocation: false },
-    moduleLevels: { feed: 1, reaction: 1, allocation: 1 },
-    automation: { feed: false, reaction: false, allocation: false, reserve: D(100), mode: 'custom', target: 1, feedScope: 'latest', allocationScope: 'all' },
+    modules: { feed: false, reaction: false, allocation: false, autoPulse: true },
+    moduleLevels: { feed: 1, reaction: 1, allocation: 1, autoPulse: 1 },
+    automation: { feed: false, reaction: false, allocation: false, autoPulse: false, reserve: D(100), mode: 'custom', target: 1, feedScope: 'latest', allocationScope: 'all' },
     stats: { events: D(0), produced: D(0), earned: D(0), peak: D(0), builds: 1, purchases: 0, lastEvent: '实验室已准备就绪', neonCompletedAt: null, calciumCompletedAt: null, xeCompletedAt: null, completedAt: null, milestones: {} },
-    achievements: [], settings: { scientific: false, reducedMotion: false, collisionSound: false, guideDismissed: false, handsOnGuide: false, mix: [1] },
+    achievements: [], settings: { scientific: false, reducedMotion: false, collisionSound: true, backgroundMusic: true, guideDismissed: false, handsOnGuide: false, mix: [1] },
     notices: [], noticeSeq: 0,
     accelerator: { built: 0, commissioned: false },
     projects: { spectroscopy: { built: 0, funded: 0 }, separation: { built: 0, funded: 0 }, pulse: { built: 0, funded: 0 } },
@@ -166,6 +166,15 @@ export class Engine {
     return invested;
   }
 
+  calibrateNeonSpectrum(lines: readonly number[]): boolean {
+    const s = this.state;
+    if (!researchCampusUnlocked(s) || !s.projects.spectroscopy.built || s.projectOperations.neonCalibrated ||
+        lines.length !== NEON_REFERENCE_LINES.length || !NEON_REFERENCE_LINES.every(line => lines.includes(line))) return false;
+    s.projectOperations = { ...s.projectOperations, neonCalibrated: true };
+    s.data = s.data.plus(NEON_CALIBRATION_REWARD);
+    return true;
+  }
+
   startSpectrumScan(target: number): boolean {
     const s = this.state;
     const level = s.projects.spectroscopy.built;
@@ -173,7 +182,8 @@ export class Engine {
     const sample = s.elements[target - 1];
     if (sample.inventory.lt(SPECTRAL_SAMPLES)) return false;
     sample.inventory = sample.inventory.minus(SPECTRAL_SAMPLES);
-    s.projectOperations = { ...s.projectOperations, scan: { target, level, remaining: SPECTRAL_SECONDS } };
+    const reward = spectrumReportReward(s, target, level);
+    s.projectOperations = { ...s.projectOperations, scan: { target, level, remaining: SPECTRAL_SECONDS, reward } };
     return true;
   }
 
@@ -181,7 +191,7 @@ export class Engine {
     const s = this.state;
     const scan = s.projectOperations.scan;
     if (!researchCampusUnlocked(s) || !scan || scan.remaining > 0) return false;
-    const reward = spectrumReward(scan.target, scan.level);
+    const reward = scan.reward ?? spectrumReward(scan.target, scan.level);
     s.data = s.data.plus(reward);
     s.projectOperations = { ...s.projectOperations, scan: undefined };
     return true;
@@ -271,8 +281,8 @@ export class Engine {
 
   research(key: Module): boolean {
     const s = this.state, c = MODULES[key];
-    const index = MODULE_ORDER.indexOf(key);
-    if (!c || s.modules[key] || (index > 0 && !s.modules[MODULE_ORDER[index - 1]]) || !s.elements[c.unlock - 1].discovered || s.coins.lt(c.coins) || s.data.lt(c.data)) return false;
+    const prerequisite = modulePrerequisite(key);
+    if (!c || s.modules[key] || (prerequisite && !s.modules[prerequisite]) || !s.elements[c.unlock - 1].discovered || s.coins.lt(c.coins) || s.data.lt(c.data)) return false;
     s.coins = s.coins.minus(c.coins); s.data = s.data.minus(c.data); s.modules[key] = true; s.automation[key] = true;
     s.stats.milestones[`module_${key}`] = s.elapsed;
     this.award('automation'); this.notify('info', `${c.name}模块已上线`); return true;
@@ -497,20 +507,21 @@ export class Engine {
     const stationCharged = !stationBoosted && chargeLimit > 0 && operations.pulseCharge === chargeLimit - 1;
     if (stationBoosted) operations.pulseHits--;
     else if (operations.pulseCharge < chargeLimit) operations.pulseCharge++;
-    const energyMultiplier = D(100 + bonuses.energy + projectBonus(s, 'pulse') + (stationBoosted ? STATION_SURGE : 0)).div(100);
+    const energyMultiplier = D(100 + bonuses.energy + projectBonus(s, 'pulse')).div(100);
     const dataMultiplier = bonuses?.data ? D(100 + bonuses.data).div(100) : null;
     const events = Big.max(D(2), eventRate(r).mul(D('0.055')).floor());
     const baseGain = events.mul(coinPerEvent(r));
     const active = this.activePulseBoost(now);
     const effect = active && PULSE_BOOSTS[active.kind];
-    const energy = baseGain.mul(energyMultiplier).mul(effect?.energy ?? 1);
+    const energy = baseGain.mul(energyMultiplier).mul(effect?.energy ?? 1).mul(stationBoosted ? 1 + STATION_SURGE / 100 : 1);
     if (s.elements[1].archived) s.pulseTech.echoHits = (s.pulseTech.echoHits + 1) % ECHO_HITS;
     const echo = s.elements[1].archived && s.pulseTech.echoHits === 0;
     const priorCharge = s.pulseTech.lithium;
     if (s.elements[2].archived) s.pulseTech.lithium = Math.min(priorCharge + 1, LITHIUM_CHARGE);
     const charged = priorCharge < LITHIUM_CHARGE && s.pulseTech.lithium === LITHIUM_CHARGE;
-    const echoData = echo ? Big.min(events, ECHO_DATA_LIMIT) : D(0);
-    const data = (dataMultiplier ? events.mul(dataMultiplier) : events).mul(effect?.data ?? 1).plus(echoData);
+    const baseData = dataMultiplier ? events.mul(dataMultiplier) : events;
+    const echoData = echo ? baseData.mul(ECHO_EXTRA_DATA_MULTIPLIER) : D(0);
+    const data = baseData.mul(effect?.data ?? 1).plus(echoData);
     if (active?.kind === 'inspiration') s.stats.milestones.boostedPulse ??= s.elapsed;
     r.events = r.events.plus(events);
     s.stats.events = s.stats.events.plus(events);
@@ -523,6 +534,25 @@ export class Engine {
     if (s.firstRun?.step === 'charge' && s.coins.gte(price(r, 'atoms'))) s.firstRun = { step: 'sample' };
     return { energy, data, echo, charged, stationCharged, stationBoosted };
   }
+
+  automaticPulseBurst(reactorId: number, count: number, now = Date.now()) {
+    if (!Number.isSafeInteger(count) || count < 1) return null;
+    let hits = 0;
+    let energy = D(0), data = D(0);
+    let echo = false, charged = false, stationCharged = false, stationBoosted = false;
+    for (; hits < count; hits++) {
+      const pulse = this.manualPulse(reactorId, now);
+      if (!pulse) break;
+      energy = energy.plus(pulse.energy);
+      data = data.plus(pulse.data);
+      echo ||= pulse.echo;
+      charged ||= pulse.charged;
+      stationCharged ||= pulse.stationCharged;
+      stationBoosted ||= pulse.stationBoosted;
+    }
+    return hits ? { hits, energy, data, echo, charged, stationCharged, stationBoosted } : null;
+  }
+
   canReleaseLithium(reactorId: number) {
     const s = this.state;
     return this.canManualPulse(reactorId) && s.elements[2].archived && s.pulseTech.lithium === LITHIUM_CHARGE
@@ -532,8 +562,9 @@ export class Engine {
     if (!this.canReleaseLithium(reactorId)) return;
     const target = this.state.reactors[reactorId - 1].target;
     this.state.pulseTech.lithium = 0;
-    this.storeSamples(target, D(LITHIUM_SAMPLES));
-    return { target, count: LITHIUM_SAMPLES };
+    const count = lithiumSampleYield(this.state, this.state.reactors[reactorId - 1], LITHIUM_SAMPLES);
+    this.storeSamples(target, D(count));
+    return { target, count };
   }
   completeTechniqueTrial(z: TechniqueElement, reactorId: number) {
     const s = this.state;

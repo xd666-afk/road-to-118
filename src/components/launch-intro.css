@@ -17,9 +17,12 @@
   pointer-events: none;
 }
 
+.launch-intro__collision {
+  --atom-size: clamp(36px, 7vw, 64px);
+}
+
 .launch-intro__atom {
   --atom-travel: min(37vw, 360px);
-  --atom-size: clamp(36px, 7vw, 64px);
   position: absolute;
   top: 50%;
   left: 50%;
@@ -49,15 +52,24 @@
 .launch-intro__atom--warm {
   --atom-start-x: calc(-1 * var(--atom-travel));
   --atom-start-y: -50px;
-  --atom-impact-x: -24%;
+  --atom-impact-x: -49%;
 }
 
 .launch-intro__atom--cool {
   --atom-start-x: var(--atom-travel);
   --atom-start-y: 50px;
-  --atom-impact-x: 24%;
+  --atom-impact-x: 49%;
   color: #8edaff;
   background: radial-gradient(circle at 40% 34%, #f3fbff, currentColor 23%, #3a76a8 53%, #162435 74%);
+}
+
+.launch-intro__fusion {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--atom-size) * 2.7);
+  height: auto;
+  translate: -50% -50%;
 }
 
 .launch-intro__beam,
@@ -143,25 +155,25 @@
 @keyframes launch-intro-approach {
   0% { opacity: 0; transform: translate(var(--atom-start-x), var(--atom-start-y)) scale(.77); }
   8% { opacity: 1; }
-  31% { opacity: 1; transform: translateX(var(--atom-impact-x)) scale(1); }
-  35%, 100% { opacity: 0; transform: scale(.4); }
+  27.5% { opacity: 1; transform: translateX(var(--atom-impact-x)) scale(1); }
+  29%, 100% { opacity: 0; transform: translateX(var(--atom-impact-x)) scale(1); }
 }
 
 @keyframes launch-intro-beam {
-  0%, 29% { opacity: 0; transform: rotate(-8deg) scaleX(.03); }
-  35% { opacity: .85; transform: rotate(-8deg) scaleX(1); }
-  48%, 100% { opacity: 0; transform: rotate(-8deg) scaleX(1.15); }
+  0%, 38% { opacity: 0; transform: rotate(-8deg) scaleX(.03); }
+  41% { opacity: .85; transform: rotate(-8deg) scaleX(1); }
+  52%, 100% { opacity: 0; transform: rotate(-8deg) scaleX(1.15); }
 }
 
 @keyframes launch-intro-wave {
-  0%, 30% { opacity: 0; transform: scale(.05); }
-  36% { opacity: .7; }
+  0%, 38% { opacity: 0; transform: scale(.05); }
+  42% { opacity: .7; }
   53%, 100% { opacity: 0; transform: scale(1); }
 }
 
 @keyframes launch-intro-expand {
-  0%, 31% { opacity: 0; transform: scale(.012); }
-  34% { opacity: 1; transform: scale(.045); animation-timing-function: cubic-bezier(.21, .65, .37, 1); }
+  0%, 39% { opacity: 0; transform: scale(.012); }
+  42% { opacity: 1; transform: scale(.045); animation-timing-function: cubic-bezier(.21, .65, .37, 1); }
   55%, 100% { opacity: 1; transform: scale(1.12); }
 }
 

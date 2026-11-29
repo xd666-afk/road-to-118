@@ -13,6 +13,10 @@ export function HudRing({ label, value, max, children }: {
   </span>;
 }
 
+export function ActionBadge({ ready }: { ready: boolean }) {
+  return ready ? <i className="action-badge" aria-hidden="true"/> : null;
+}
+
 export function LabDrawer({ title, children, onClose }: {
   title: string;
   children: ReactNode;

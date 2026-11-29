@@ -8,6 +8,31 @@ const pulseEvents = (e: Engine, id: number) =>
   Big.max(D(2), eventRate(e.state.reactors[id - 1]).mul(D('0.055')).floor());
 
 describe('manual pulse settlement', () => {
+  it('settles a high-speed burst like the same number of clicks', () => {
+    const seed = new Engine(createState(46, 1000));
+    seed.state.elements.slice(0, 3).forEach(row => { row.discovered = true; });
+    for (const z of [2, 3]) {
+      seed.state.elements[z - 1].inventory = D(100);
+      seed.state.elements[z - 1].totalProduced = D(100);
+      seed.deposit(z);
+    }
+    seed.state.pulseBoost = { kind: 'inspiration', expiresAt: 9000 };
+    const initial = serialize(seed.state, 1000);
+    const burst = new Engine(deserialize(initial));
+    const manual = new Engine(deserialize(initial));
+    const result = burst.automaticPulseBurst(1, 30, 2000)!;
+    let energy = D(0), data = D(0);
+    for (let i = 0; i < 30; i++) {
+      const pulse = manual.manualPulse(1, 2000)!;
+      energy = energy.plus(pulse.energy);
+      data = data.plus(pulse.data);
+    }
+    expect(result).toMatchObject({ hits: 30, echo: true, charged: true });
+    expect(result.energy.eq(energy)).toBe(true);
+    expect(result.data.eq(data)).toBe(true);
+    expect(serialize(burst.state, 2000)).toBe(serialize(manual.state, 2000));
+  });
+
   it('settles the exact experiment count, collision energy, data and statistics', () => {
     const e = new Engine(createState(41, 5000));
     e.state.coins = D('1e9');

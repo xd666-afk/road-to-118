@@ -1,4 +1,5 @@
 import { useEffect, type CSSProperties } from 'react';
+import FusionCore from './FusionCore';
 import qoderMark from './qoder-mark.png';
 import './launch-intro.css';
 
@@ -41,6 +42,7 @@ export default function LaunchIntro({ reduced, onFinish }: { reduced: boolean; o
 
   return <section
     aria-label="游戏开场"
+    onClick={onFinish}
     className={`launch-intro${reduced ? ' launch-intro--reduced' : ''}`}
     style={{ '--intro-duration': `${duration}ms` } as CSSProperties}
     onAnimationEnd={event => { if (event.target === event.currentTarget) onFinish(); }}
@@ -48,6 +50,7 @@ export default function LaunchIntro({ reduced, onFinish }: { reduced: boolean; o
     <div className="launch-intro__collision" aria-hidden="true">
       <span className="launch-intro__atom launch-intro__atom--warm"/>
       <span className="launch-intro__atom launch-intro__atom--cool"/>
+      {!reduced && <FusionCore duration={duration}/>}
       <span className="launch-intro__beam"/>
       <span className="launch-intro__wave"/>
     </div>
@@ -56,6 +59,6 @@ export default function LaunchIntro({ reduced, onFinish }: { reduced: boolean; o
       <img src={qoderMark} width={304} height={304} alt=""/>
       <strong>Developed by Qoder</strong>
     </div>
-    <button className="launch-intro__skip" type="button" onClick={onFinish}>跳过开场</button>
+    <button className="launch-intro__skip" type="button">跳过开场</button>
   </section>;
 }

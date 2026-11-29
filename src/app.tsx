@@ -5,21 +5,22 @@ import { Engine, FIRST_HELIUM_SECONDS, archivedCount, discoveredMax, highestReac
 import { D, format } from './game/numbers';
 import { reactorDisplayPool } from './game/visuals';
 import { activeAtoms, capacity, coinPerEvent, eventRate, firstDiscoveryRate, income, maxAffordable, price, probability } from './game/economy';
-import { ACHIEVEMENTS, ARCHIVE_UNITS, BARIUM_ELEMENT, CAESIUM_ELEMENT, GAME_VERSION, MODULES, PLAYABLE_ELEMENTS, REACTORS, UPGRADES, XENON_ELEMENT, archiveUnits, productionParallel } from './game/config';
+import { ACHIEVEMENTS, ARCHIVE_UNITS, BARIUM_ELEMENT, CAESIUM_ELEMENT, GAME_VERSION, MODULES, MODULE_ORDER, PLAYABLE_ELEMENTS, REACTORS, UPGRADES, XENON_ELEMENT, archiveUnits, autoPulseRate, modulePrerequisite, productionParallel } from './game/config';
 import { deserialize, serialize } from './game/save';
 import { createLocalSlot, deleteLocalSlot, loadLocal, saveLocal, switchLocalSlot, SAVE_STORAGE_ERROR, type LocalSave } from './game/localSaves';
-import type { GameState, Module, Upgrade } from './game/types';
+import type { ElementState, GameState, Module, Upgrade } from './game/types';
 import { ELEMENTS, KNOWLEDGE, SCIENCE_NOTE, baikeUrl, element } from './data/elements';
 import Particles from './components/Particles';
 import ManualPulse from './components/ManualPulse';
 import ReactorScene from './components/ReactorScene';
 import ElementPulseControls, { type TechniqueTrial } from './components/ElementPulseControls';
-import { useCollisionSound, type ImpactKind, type ReactorImpact } from './components/collisionEffects';
+import type { ImpactKind, ReactorImpact } from './components/collisionEffects';
+import { useGameAudio } from './components/useGameAudio';
 import Modal from './components/Modal';
 import Onboarding from './components/Onboarding';
-import OpeningSpotlight from './components/OpeningSpotlight';
+import OpeningSpotlight, { GuidePill } from './components/OpeningSpotlight';
 import LaunchIntro, { markIntroSeen, shouldPlayIntro } from './components/LaunchIntro';
-import { HudRing, LabDrawer } from './components/LabHud';
+import { ActionBadge, HudRing, LabDrawer } from './components/LabHud';
 import { SPOTLIGHT_LENGTH, spotlightStep } from './components/spotlightSteps';
 import SavedGames from './components/SavedGames';
 import PulseDrops from './components/PulseDrops';
@@ -29,20 +30,20 @@ import ReactorAssignments from './components/ReactorAssignments';
 import ResearchProjects from './components/ResearchProjects';
 import { experimentProduction } from './game/experiments';
 import { acceleratorSegments } from './game/accelerator';
-import { assignedToSample } from './game/sampleContract';
+import { assignedToSample, sampleReady } from './game/sampleContract';
 import { recommend, applyAdvice, openingStep } from './game/advisor';
 import './components/journey.css';
 import { AtomicFacts, FurtherScience } from './components/AtomicProfile';
 import AtomicSpecimen from './components/AtomicSpecimen';
 import { artworkUrl, reactorScene, specimenImageStyle } from './data/artwork';
 import ElementAbility from './components/ElementAbility';
-import { abilityBonuses, laboratoryBonuses } from './game/abilityProgress';
+import { abilityBonuses, laboratoryBonuses, lithiumSampleYield } from './game/abilityProgress';
 import AutomationControls, { IndustryModules } from './components/AutomationControls';
 import { discoveryPreparation, discoveryStage, isCalibrationSpecimen, observationProgress, observationRate, stageReadiness } from './game/discovery';
 import { ATOMIC_PROFILES } from './data/atomic';
 import { labGuideStep } from './game/labGuide';
 import { projectIds, pulseStationLimits, researchCampusUnlocked, separationBonus, type ProjectId } from './game/projects';
-import { canTryTechnique, ECHO_HITS, isTechniqueElement, LITHIUM_CHARGE, techniques, TRIAL_ECHO_DATA, TRIAL_LITHIUM_CHARGE, type TechniqueElement } from './game/pulseTechniques';
+import { canTryTechnique, ECHO_HITS, isTechniqueElement, LITHIUM_CHARGE, LITHIUM_SAMPLES, techniques, TRIAL_ECHO_DATA, TRIAL_LITHIUM_CHARGE, type TechniqueElement } from './game/pulseTechniques';
 
 const Tutorial = lazy(() => import('./components/Tutorial'));
 const Accelerator = lazy(() => import('./components/Accelerator'));
@@ -69,6 +70,15 @@ const clock = (seconds: number) => { const s = Math.max(0, Math.floor(seconds));
 const intervalLabel = (seconds: number) => !Number.isFinite(seconds) || seconds > 86400 * 365 ? '超过 1 年 / 次' : seconds < 60 ? `约 ${Math.max(1, Math.round(seconds))} 秒 / 次` : seconds < 3600 ? `约 ${(seconds / 60).toFixed(1)} 分钟 / 次` : `约 ${(seconds / 3600).toFixed(1)} 小时 / 次`;
 type Dialog = { kind: 'element'; z: number; discovery?: boolean } | { kind: 'settings' | 'complete' } | null;
 interface Toast { id: number; text: string; time: number; kind: string; }
+
+function nextArchiveGoal(z: number, row: ElementState) {
+  const goal = archiveUnits(z);
+  return goal > ARCHIVE_UNITS && isCalibrationSpecimen(z) && row.deposited < ARCHIVE_UNITS ? ARCHIVE_UNITS : goal;
+}
+
+function archiveReady(z: number, row: ElementState | undefined) {
+  return !!row?.discovered && !row.archived && row.inventory.gte(nextArchiveGoal(z, row) - row.deposited);
+}
 
 function initialReactor(state: GameState) {
   return state.settings.handsOnGuide && !state.settings.guideDismissed && !state.firstRun ? highestReactor(state).id : 1;
@@ -110,9 +120,12 @@ export default function App() {
   const visualPool = reactorDisplayPool(s, r);
   const max = discoveredMax(s), archived = archivedCount(s), scientific = s.settings.scientific;
   const engineeringOpen = researchCampusUnlocked(s);
-  const playCollision = useCollisionSound(s.settings.collisionSound);
+  const { play: playSound, unlock: unlockAudio } = useGameAudio(s.settings.collisionSound, s.settings.backgroundMusic);
   holdDiscoveries.current = !!dialog || !!trial || queue.length > 0 || tab === 'guide';
   const handsOn = s.settings.handsOnGuide && !s.settings.guideDismissed && !s.firstRun && max >= 2 ? labGuideStep(s) : undefined;
+  const autoPulseWaiting = !!handsOn || (!!opening && opening !== 'free');
+  const autoPulseActive = s.automation.autoPulse && !intro && !autoPulseWaiting && !holdDiscoveries.current;
+  const automaticRate = autoPulseActive ? autoPulseRate(s.moduleLevels.autoPulse) : 0;
   const dropsVisible = tab !== 'guide' && tab !== 'accelerator' && tab !== 'projects' && !dialog && !s.firstRun && max >= 2;
   const canSpawnRandomDrops = useRef(false);
   canSpawnRandomDrops.current = !intro && dropsVisible && !handsOn && !trial;
@@ -123,6 +136,7 @@ export default function App() {
   const dataMultiplier = D(100 + bonuses.data).div(100);
   const totalIncome = s.reactors.reduce((sum, reactor) => sum.plus(income(reactor)), D(0)).mul(energyMultiplier);
   const totalRate = s.reactors.reduce((sum, reactor) => sum.plus(eventRate(reactor)), D(0));
+  const totalDataIncome = totalRate.mul(dataMultiplier);
   const targetKnown = s.elements[r.target - 1].discovered;
   const parallel = targetKnown && s.modules.reaction && s.automation.reaction ? productionParallel(focus, s.moduleLevels.reaction) : 1;
   const runningReactor = r.active ? r : { ...r, active: true };
@@ -166,14 +180,30 @@ export default function App() {
       : `平均等待${intervalLabel(1 / targetRate.toNumber()).replace(' / 次', '')} · 随机触发`;
   const shortfall = (coins: number, data: number) => [s.coins.lt(coins) ? `${fmt(D(coins).minus(s.coins))} 碰撞能` : '', s.data.lt(data) ? `${fmt(D(data).minus(s.data))} 点数据` : ''].filter(Boolean).join('、');
   const practiceDrop = !!engine.pulseDrop?.practice;
-  const spotlight = tab === 'guide' || tab === 'projects' || tab === 'accelerator' || trial ? undefined :
+  const guideStep = tab === 'guide' || tab === 'projects' || tab === 'accelerator' || trial ? undefined :
     spotlightStep(s, handsOn, tab, focus, practiceDrop, boost?.kind === 'inspiration', shortfall);
+  const spotlight = handsOn ? undefined : guideStep;
+  const floatingGuide = !intro && !dialog && queue.length === 0 && handsOn ? guideStep : undefined;
+  const [guidePing, setGuidePing] = useState<{ target: string }>();
+  useEffect(() => {
+    if (!guidePing) return;
+    const node = document.querySelector<HTMLElement>(guidePing.target);
+    if (!node) return;
+    node.scrollIntoView({ block: 'center', inline: 'nearest' });
+    node.setAttribute('data-guide-ping', '');
+    const clear = window.setTimeout(() => node.removeAttribute('data-guide-ping'), 1700);
+    return () => {
+      window.clearTimeout(clear);
+      node.removeAttribute('data-guide-ping');
+    };
+  }, [guidePing, slotId]);
 
-  const guidedDrawer = spotlight?.id === 'sample' ? 'upgrades' : spotlight?.id === 'archive' ? 'archive' : undefined;
+  const guidedDrawer = spotlight?.id === 'sample' ? 'upgrades' : undefined;
   const activeDrawer = guidedDrawer ?? (destination === 'table' ? 'archive' : drawer);
 
   function goToTab(next: string, project = campusProject) {
     if ((next === 'projects' || next === 'accelerator') && !engineeringOpen) return;
+    if (next !== destination || (next === 'projects' && project !== campusProject)) playSound('tab');
     if (next !== 'lab' && next !== 'table') setTrial(undefined);
     setDestination(next);
     setDrawer(undefined);
@@ -188,6 +218,7 @@ export default function App() {
     if (next === 'archive') goToTab(activeDrawer === 'archive' ? 'lab' : 'table');
     else {
       if (destination === 'table') goToTab('lab');
+      else if (activeDrawer !== next) playSound('tab');
       setDrawer(activeDrawer === next ? undefined : next);
     }
   }
@@ -252,6 +283,8 @@ export default function App() {
     const priorBoostedPulse = e.state.stats.milestones.boostedPulse;
     const priorCharge = e.state.pulseTech.lithium;
     const priorTrials = e.state.pulseTech.tried.length;
+    const priorAutoPulse = e.state.automation.autoPulse;
+    const priorAutoPulseLevel = e.state.moduleLevels.autoPulse;
     const checkpoint = handsOn && labGuideStep(e.state).id;
     const priorTarget = handsOn && e.state.reactors[0].target;
     const priorExploring = handsOn && e.state.reactors[0].exploring;
@@ -260,7 +293,8 @@ export default function App() {
       priorExperiments !== e.state.experimentBoard || priorAccelerator !== e.state.accelerator || priorProjects !== e.state.projects ||
       priorProjectOperations !== e.state.projectOperations ||
       priorBoostedPulse !== e.state.stats.milestones.boostedPulse ||
-      priorTrials !== e.state.pulseTech.tried.length ||
+      priorTrials !== e.state.pulseTech.tried.length || priorAutoPulse !== e.state.automation.autoPulse ||
+      priorAutoPulseLevel !== e.state.moduleLevels.autoPulse ||
       (priorCharge !== e.state.pulseTech.lithium && (priorCharge === LITHIUM_CHARGE || e.state.pulseTech.lithium === LITHIUM_CHARGE)) ||
       (checkpoint && (checkpoint !== labGuideStep(e.state).id || priorTarget !== e.state.reactors[0].target ||
         priorExploring !== e.state.reactors[0].exploring))) && !saveBlocked) {
@@ -350,6 +384,13 @@ export default function App() {
     setDialog({ kind: 'settings' });
   }
 
+  function setAudioSetting(key: 'collisionSound' | 'backgroundMusic', enabled: boolean) {
+    if (enabled) void unlockAudio();
+    act(e => { e.state.settings[key] = enabled; });
+    if (saveBlocked) return;
+    const result = saveLocal(activeSlot.current.id, s);
+    if (!result.ok) setMessage(result.message);
+  }
   function activateSave(save: LocalSave, message = '', persistBeforeSwitch = false) {
     const next = new Engine(save.state);
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) next.state.settings.reducedMotion = true;
@@ -359,6 +400,7 @@ export default function App() {
       if (!result.ok) { setDialog(null); setMessage(result.message); return; }
     }
     activeSlot.current = save.slot;
+    setGuidePing(undefined);
     engineRef.current = next;
     persistent.current.saveBlocked = !!save.error;
     setSaveBlocked(!!save.error);
@@ -411,6 +453,22 @@ export default function App() {
     engineRef.current.skipOpening();
     dismissGuide();
   }
+
+  function locateGuide() {
+    if (!floatingGuide) return;
+    const returnToLab = floatingGuide.target === '[data-guide-target="lab"]';
+    const step = returnToLab
+      ? spotlightStep(s, handsOn, 'lab', focus, practiceDrop, boost?.kind === 'inspiration', shortfall)
+      : floatingGuide;
+    const destination = step?.locate?.destination ?? (returnToLab ? 'lab' : tab);
+    const target = step?.locate?.target ?? step?.target;
+    if (!target) return;
+    if (destination !== tab || (destination === 'lab' && activeDrawer)) goToTab(destination);
+    setGuidePing({ target });
+  }
+
+  const guidePill = floatingGuide && <GuidePill step={floatingGuide} total={SPOTLIGHT_LENGTH}
+    onLocate={locateGuide} onSkip={dismissGuide} onFinish={dismissGuide}/>;
   const canResumeGuide = s.settings.handsOnGuide && !s.settings.guideDismissed;
   function replayTutorial() {
     if (canResumeGuide) goToTab('lab');
@@ -441,7 +499,7 @@ export default function App() {
     const cappedSpeed = key === 'speed' && eventRate(running).gte(capacity(running));
     const effect = key === 'atoms' ? `样本 +${levels} · 氢库存 +${levels}` : key === 'yield' ? `每次 ${fmt(coinPerEvent(running).mul(energyMultiplier))} → ${fmt(coinPerEvent(clone).mul(energyMultiplier))} 碰撞能` : key === 'capacity' ? `上限 ${fmt(capacity(running))} → ${fmt(capacity(clone))} 次/秒` : `${fmt(eventRate(running))} → ${fmt(eventRate(clone))} 次/秒`;
     const Icon = key === 'atoms' ? Atom : key === 'speed' ? Gauge : key === 'yield' ? Zap : Layers3;
-    return <div className="upgrade" key={key}>
+    return <div className="upgrade" key={key} data-upgrade-state={cappedSpeed ? 'capped' : affordable ? 'affordable' : 'unaffordable'}>
       <div className="upgrade-icon"><Icon size={20}/></div>
       <div className="upgrade-copy">
         <div className="upgrade-title">{u.name}<small>等级 {r.upgrades[key]}</small></div>
@@ -454,10 +512,10 @@ export default function App() {
       </button>
     </div>;
   }
-  function showImpact(kind: ImpactKind, bearing?: number) {
+  function showImpact(kind: ImpactKind, bearing?: number, silent = false) {
     const at = Date.now();
     setImpact(previous => ({ serial: (previous?.serial ?? 0) + 1, kind, at, reactor: focus, bearing }));
-    playCollision(kind);
+    if (!silent) playSound(kind);
   }
 
   function beginTrial(z: TechniqueElement) {
@@ -491,6 +549,21 @@ export default function App() {
     };
   }
 
+  function autoCollide(count: number) {
+    if (!autoPulseActive) return null;
+    const reward = act(e => e.automaticPulseBurst(focus, count));
+    if (!reward) return null;
+    const kind = reward.echo ? 'echo' : reward.stationBoosted ? 'release' : reward.charged || reward.stationCharged ? 'charged' : 'pulse';
+    if (reward.hits === 1) showImpact(kind, 0, true);
+    return {
+      hits: reward.hits,
+      energy: fmt(reward.energy),
+      data: fmt(reward.data),
+      technique: reward.echo ? '氦回波' : reward.stationBoosted ? '供能站增压' :
+        reward.charged ? '锂蓄能就绪' : reward.stationCharged ? '供能站蓄满' : undefined,
+    };
+  }
+
   const canRelease = trial ? trial.z === 3 && !trial.complete && trial.taps === TRIAL_LITHIUM_CHARGE && engine.canManualPulse(focus)
     : engine.canReleaseLithium(focus);
   function discharge() {
@@ -509,7 +582,8 @@ export default function App() {
   }
 
   const collisionControl = <ManualPulse key={focus} enabled={(!!trial || queue.length === 0) && engine.canManualPulse(focus)} reducedMotion={s.settings.reducedMotion}
-    tutorialTarget label={r.active ? '点击触发碰撞' : '仪器已暂停'} onPulse={collide}/>;
+    tutorialTarget automaticRate={automaticRate} label={!r.active ? '仪器已暂停' : automaticRate ? `自动碰撞 · ${automaticRate} 次/秒` : '点击触发碰撞'}
+    onPulse={collide} onAutomaticPulse={autoCollide}/>;
   const targetInfo = element(r.target);
   const nextInfo = max < XENON_ELEMENT ? element(max + 1) : undefined;
   const tracking = r.active && r.exploring && r.target === nextInfo?.z;
@@ -523,11 +597,23 @@ export default function App() {
   const targetLabel = observing ? '首次观测进度' : remainingPreparation ? '样本准备进度' : undefined;
   const targetStatus = targetKnown ? '生产' : observing ? `${Math.floor(observed * 100)}%`
     : remainingPreparation ? `${Math.ceil(remainingPreparation)} 秒` : '探索';
-  const researchAvailable = (max >= MODULES.feed.unlock && !s.modules.feed) ||
-    REACTORS.some(t => max >= t.unlock && !s.reactors[t.id - 1].built);
-  const drawerButton = (id: Drawer, label: string, Icon: typeof Atom) =>
+  const canFund = (coins: number, data: number) => s.coins.gte(coins) && s.data.gte(data);
+  const researchAvailable = REACTORS.some(t => !s.reactors[t.id - 1].built && max >= t.unlock && canFund(t.buildCoins, t.buildData)) ||
+    MODULE_ORDER.some(key => {
+      const module = MODULES[key];
+      const prerequisite = modulePrerequisite(key);
+      return !s.modules[key] && max >= module.unlock && (!prerequisite || s.modules[prerequisite]) && canFund(module.coins, module.data);
+    });
+  const upgradeAvailable = opening !== 'charge' && (Object.keys(UPGRADES) as Upgrade[]).some(key =>
+    (key !== 'capacity' || focus > 1) && (key !== 'speed' || targetSpeed.lt(capacity(r))) && s.coins.gte(price(r, key)));
+  const archiveAvailable = s.elements.some((row, index) => archiveReady(index + 1, row));
+  const board = s.experimentBoard;
+  const activeTask = board?.active;
+  const taskAvailable = (!!board && !!activeTask && activeTask.progress >= board.offers[activeTask.index].goal) ||
+    (!!s.sampleContract && !('answer' in s.sampleContract) && sampleReady(s.sampleContract));
+  const drawerButton = (id: Drawer, label: string, Icon: typeof Atom, ready = false) =>
     <button type="button" aria-expanded={activeDrawer === id} aria-controls="experiment-drawer" onClick={() => toggleDrawer(id)}>
-      <Icon size={20} aria-hidden="true"/><span>{label}</span>
+      <Icon size={20} aria-hidden="true"/><span>{label}</span><ActionBadge ready={ready}/>
     </button>;
 
   const instrumentPanel = () => <>
@@ -589,8 +675,8 @@ export default function App() {
   const sceneHud = () => <div className="scene-hud">
       {brand()}
       <section className="scene-resources" aria-label="实验室资源">
-        <div className="scene-stat scene-energy" title={`碰撞能，+ ${fmt(totalIncome)} /秒`}><Zap size={19} aria-hidden="true"/><span className="sr-only">碰撞能</span><strong data-testid="coins">{fmt(s.coins)}</strong></div>
-        <div className="scene-stat scene-data" title="研究数据"><Database size={16} aria-hidden="true"/><span className="sr-only">研究数据</span><strong>{fmt(s.data)}</strong></div>
+        <div className="scene-stat scene-energy" title={`碰撞能，+ ${fmt(totalIncome)} /秒`}><Zap size={19} aria-hidden="true"/><span className="sr-only">碰撞能</span><div className="scene-stat-values"><strong data-testid="coins">{fmt(s.coins)}</strong><small aria-label="碰撞能每秒产出">+{fmt(totalIncome)}/秒</small></div></div>
+        <div className="scene-stat scene-data"><Database size={16} aria-hidden="true"/><span className="sr-only">研究数据</span><div className="scene-stat-values"><strong>{fmt(s.data)}</strong><small aria-label="研究数据每秒产出">+{fmt(totalDataIncome)}/秒</small></div></div>
         <div className="scene-stat scene-speed" title="总实验速度"><Activity size={17} aria-hidden="true"/><span className="sr-only">总实验速度</span><strong>{fmt(totalRate)}</strong><small>/秒</small></div>
       </section>
       <button type="button" className="scene-icon-button" aria-label="存档与设置" title={saveStatus} onClick={openSaves}><Settings2 size={20}/></button>
@@ -599,8 +685,9 @@ export default function App() {
   const station = pulseStationLimits(s);
   const stationActive = s.projectOperations.pulseHits > 0;
   const stationReady = station.charge > 0 && s.projectOperations.pulseCharge === station.charge;
-  const lab = () => <section className="lab-scene" aria-label="实验室" data-guiding={!!spotlight}>
-    <ReactorScene key={focus} id={focus} impact={impact} reduced={s.settings.reducedMotion}>
+  const lab = () => <section className="lab-scene" aria-label="实验室" data-guiding={!!spotlight}
+    data-reduced-motion={s.settings.reducedMotion}>
+    <ReactorScene key={focus} id={focus} impact={impact} reduced={s.settings.reducedMotion} automaticRate={r.active ? automaticRate : 0}>
       <Particles count={Math.min(60, activeAtoms(r).toNumber())} mix={visualPool}
         speed={r.upgrades.speed} reduced={s.settings.reducedMotion} active={r.active} flash={flash}/>
     </ReactorScene>
@@ -623,6 +710,7 @@ export default function App() {
         <button type="button" aria-label="打开元素收集" title={`已收录 ${archived} / ${PLAYABLE_ELEMENTS}`} aria-expanded={activeDrawer === 'archive'} aria-controls="experiment-drawer" onClick={() => toggleDrawer('archive')}>
           <HudRing label="元素收集进度" value={archived} max={PLAYABLE_ELEMENTS}><Archive size={20}/></HudRing>
           <strong>{archived}/{PLAYABLE_ELEMENTS}<span className="sr-only"> 收录 · {max}/{PLAYABLE_ELEMENTS} 发现</span></strong>
+          <ActionBadge ready={archiveAvailable}/>
         </button>
       </div>
       {engineeringOpen && <div className="scene-collection scene-accelerator">
@@ -649,6 +737,7 @@ export default function App() {
     {!spotlight && <div inert={!!activeDrawer}>
       <ElementPulseControls trial={trial} echo={s.elements[1].archived ? s.pulseTech.echoHits : undefined}
         lithium={s.elements[2].archived ? s.pulseTech.lithium : undefined} canRelease={canRelease}
+        releaseSamples={!trial && canRelease ? lithiumSampleYield(s, r, LITHIUM_SAMPLES) : undefined}
         releaseHint={!targetKnown ? '切换至已发现的实验目标即可释放。' : !r.active ? '启动容器后即可释放。' : techniques[3].description}
         onRelease={discharge} onChooseTarget={!targetKnown && s.pulseTech.lithium === LITHIUM_CHARGE ? () => toggleDrawer('instrument') : undefined}
         onCloseTrial={() => setTrial(undefined)}/>
@@ -672,13 +761,15 @@ export default function App() {
     </div>
     {activeDrawer && <div className="scene-shade" aria-hidden="true" onClick={closeDrawer}/>}
     <nav className="scene-dock" aria-label="主导航">
-      {drawerButton('upgrades', '升级', SlidersHorizontal)}
-      <button type="button" data-guide-target="research" onClick={() => goToTab('research')}><Cpu size={20}/><span>科研</span>{researchAvailable && <i aria-hidden="true"/>}</button>
-      {drawerButton('tasks', '委托', ClipboardList)}
-      {drawerButton('archive', '周期表', Grid2X2)}
+      {drawerButton('upgrades', '升级', SlidersHorizontal, upgradeAvailable)}
+      <button type="button" data-guide-target="research" onClick={() => goToTab('research')}><Cpu size={20}/><span>科研</span><ActionBadge ready={researchAvailable}/></button>
+      {drawerButton('tasks', '委托', ClipboardList, taskAvailable)}
+      {drawerButton('archive', '周期表', Grid2X2, archiveAvailable)}
       {drawerButton('more', '更多', Ellipsis)}
     </nav>
-    {activeDrawer && <LabDrawer key={activeDrawer} title={drawerTitles[activeDrawer]} onClose={closeDrawer}>{drawerContent()}</LabDrawer>}
+    {activeDrawer ? <LabDrawer key={activeDrawer} title={drawerTitles[activeDrawer]} onClose={closeDrawer}>
+      {guidePill}{drawerContent()}
+    </LabDrawer> : guidePill}
   </section>;
 
   const abilitySummary = () => {
@@ -699,6 +790,7 @@ export default function App() {
         <div className="table-key" aria-label="周期表图例">
           <span><i className="key-locked"/>待发现</span>
           <span><i className="key-discovered"/>已发现</span>
+          <span><i className="key-ready"/>可提交</span>
           <span><i className="key-archived"/>已收录</span>
           <span><LockKeyhole size={10}/>版本锁定</span>
         </div>
@@ -723,10 +815,11 @@ export default function App() {
               const state = s.elements[info.z - 1];
               const locked = info.z > PLAYABLE_ELEMENTS;
               const status = state?.archived ? 'archived' : state?.discovered ? 'discovered' : locked ? 'version-locked' : info.z === max + 1 ? 'next' : 'locked';
+              const ready = archiveReady(info.z, state);
               const label = { archived: '已收录', discovered: '已发现', 'version-locked': '版本锁定', next: '下一发现', locked: '待发现' }[status];
-              return <button className={`periodic-cell ${status}`} key={info.z} data-z={info.z} data-guide-target={info.z === 1 ? "archive" : undefined}
+              return <button className={`periodic-cell ${status}${ready ? ' ready-to-archive' : ''}`} key={info.z} data-z={info.z} data-guide-target={info.z === 1 ? "archive" : undefined}
                 style={{ gridColumn: info.col, gridRow: info.row, '--element': info.color } as CSSProperties}
-                onClick={() => openElement(info.z)} aria-label={`${info.z}号 ${info.name} ${info.symbol} ${label}${state?.discovered && !state.archived ? `，已提交 ${state.deposited}/${archiveUnits(info.z)}` : ''}`}>
+                onClick={() => openElement(info.z)} aria-label={`${info.z}号 ${info.name} ${info.symbol} ${label}${state?.discovered && !state.archived ? `，已提交 ${state.deposited}/${archiveUnits(info.z)}` : ''}${ready ? '，可提交' : ''}`}>
                 <span>{info.z}{state?.archived ? <Check size={10}/> : locked ? <LockKeyhole size={9}/> : null}</span>
                 <strong>{info.symbol}</strong>
                 <small>{info.name}</small>
@@ -739,7 +832,7 @@ export default function App() {
     </section>
   );
 
-  const research = () => <><div className="section-heading"><div><h1>科研</h1>{engineeringOpen && <><button type="button" className="secondary-button" onClick={() => { goToTab('lab'); setDrawer('projects'); }}><Layers3 size={16}/>打开科研工程</button><button type="button" className="secondary-button" onClick={() => goToTab('accelerator')}><CircleDashed size={16}/>加速环工程 · {s.accelerator.built}/{acceleratorSegments.length}</button></>}</div><div className="research-budget"><span>可用研究数据</span><strong>{fmt(s.data)}<small> 点</small></strong></div></div><div className="research-grid">{REACTORS.map(t => { const state = s.reactors[t.id - 1], unlocked = max >= t.unlock, afford = s.coins.gte(t.buildCoins) && s.data.gte(t.buildData); return <section id={`research-reactor-${t.id}`} className={`panel research-device ${!unlocked ? 'is-locked' : ''}`} key={t.id}><div className="research-device-art research-series"><img src={artworkUrl(reactorScene(t.id).file)} alt="" loading="lazy" decoding="async"/></div><div className="research-device-copy"><div className="eyebrow">{t.roman} 级 / {t.range}</div><h2>{t.name}</h2><div className="spec-line"><span>速度上限</span><strong>{t.cap} 次/秒</strong></div><div className="spec-line"><span>开放条件</span><strong>{t.id === 1 ? '开局可用' : `首次发现 ${element(t.unlock).name}`}</strong></div>{state.built ? <button className="secondary-button full" onClick={() => { setFocus(t.id); goToTab('lab'); }}><Check size={15}/>已建成 · 进入控制台<ArrowRight size={15}/></button> : <><div className="construction-cost"><span className={s.coins.gte(t.buildCoins) ? '' : 'insufficient'}>{fmt(t.buildCoins)} 碰撞能</span><span className={s.data.gte(t.buildData) ? '' : 'insufficient'}>{fmt(t.buildData)} 数据</span></div><button className="primary-button full" data-guide-target={t.id === 2 ? "build" : undefined} disabled={!unlocked || !afford} onClick={() => act(e => { if (e.build(t.id)) { setFocus(t.id); goToTab('lab'); } })}>{!unlocked ? <><LockKeyhole size={15}/>发现 {element(t.unlock).symbol} 后开放</> : <>研发并建造<ArrowRight size={15}/></>}</button>{unlocked && !afford && <p className="cost-shortfall">还差 {shortfall(t.buildCoins, t.buildData)}</p>}</>}</div></section>; })}</div><section id="industry-panel" className="panel industry-panel"><div className="panel-heading"><div><span className="eyebrow">INDUSTRIAL PIPELINE</span><h2>工业自动化</h2></div><span className="tiny-label">{Object.values(s.modules).filter(Boolean).length} / 3 模块</span></div><IndustryModules state={s} max={max} act={act}/><AutomationControls state={s} max={max} act={act}/></section></>;
+  const research = () => <><div className="section-heading"><div><h1>科研</h1>{engineeringOpen && <><button type="button" className="secondary-button" onClick={() => { goToTab('lab'); setDrawer('projects'); }}><Layers3 size={16}/>打开科研工程</button><button type="button" className="secondary-button" onClick={() => goToTab('accelerator')}><CircleDashed size={16}/>加速环工程 · {s.accelerator.built}/{acceleratorSegments.length}</button></>}</div><div className="research-budget"><span>可用研究数据</span><strong>{fmt(s.data)}<small> 点</small></strong></div></div><div className="research-grid">{REACTORS.map(t => { const state = s.reactors[t.id - 1], unlocked = max >= t.unlock, afford = s.coins.gte(t.buildCoins) && s.data.gte(t.buildData); return <section id={`research-reactor-${t.id}`} className={`panel research-device ${!unlocked ? 'is-locked' : ''}`} key={t.id}><div className="research-device-art research-series"><img src={artworkUrl(reactorScene(t.id).file)} alt="" loading="lazy" decoding="async"/></div><div className="research-device-copy"><div className="eyebrow">{t.roman} 级 / {t.range}</div><h2>{t.name}</h2><div className="spec-line"><span>速度上限</span><strong>{t.cap} 次/秒</strong></div><div className="spec-line"><span>开放条件</span><strong>{t.id === 1 ? '开局可用' : `首次发现 ${element(t.unlock).name}`}</strong></div>{state.built ? <button className="secondary-button full" onClick={() => { setFocus(t.id); goToTab('lab'); }}><Check size={15}/>已建成 · 进入控制台<ArrowRight size={15}/></button> : <><div className="construction-cost"><span className={s.coins.gte(t.buildCoins) ? '' : 'insufficient'}>{fmt(t.buildCoins)} 碰撞能</span><span className={s.data.gte(t.buildData) ? '' : 'insufficient'}>{fmt(t.buildData)} 数据</span></div><button className="primary-button full" data-guide-target={t.id === 2 ? "build" : undefined} disabled={!unlocked || !afford} onClick={() => act(e => { if (e.build(t.id)) { setFocus(t.id); goToTab('lab'); } })}>{!unlocked ? <><LockKeyhole size={15}/>发现 {element(t.unlock).symbol} 后开放</> : <>研发并建造<ArrowRight size={15}/></>}</button>{unlocked && !afford && <p className="cost-shortfall">还差 {shortfall(t.buildCoins, t.buildData)}</p>}</>}</div></section>; })}</div><section id="industry-panel" className="panel industry-panel"><div className="panel-heading"><div><span className="eyebrow">INDUSTRIAL PIPELINE</span><h2>工业自动化</h2></div><span className="tiny-label">{Object.values(s.modules).filter(Boolean).length} / {MODULE_ORDER.length} 模块</span></div><IndustryModules state={s} max={max} act={act} pausedForGuide={autoPulseWaiting}/><AutomationControls state={s} max={max} act={act}/></section></>;
 
   const achievements = () => <><div className="section-heading"><div><div className="eyebrow">MILESTONES & IMPOSSIBILITIES</div><h1>记录突破，<span>也记录那些意外。</span></h1></div><span className="count-badge">{s.achievements.length}<small> / {ACHIEVEMENTS.length}</small></span></div><div className="achievement-grid">{ACHIEVEMENTS.map(a => { const earned = s.achievements.includes(a.id), hidden = a.hidden && !earned; return <section className={`panel achievement ${earned ? 'earned' : ''} ${hidden ? 'secret' : ''}`} key={a.id}><div className="achievement-medal">{hidden ? <LockKeyhole size={23}/> : a.hidden ? <Sparkles size={25}/> : <Trophy size={25}/>}</div><div><span className="eyebrow">{a.hidden ? 'HIDDEN DISCOVERY' : 'LAB MILESTONE'}{earned ? ' / 已达成' : ''}</span><h3>{hidden ? '？？？' : a.name}</h3><p>{hidden ? '在实验室的边界之外，还有意想不到的可能。' : a.description}</p></div>{earned && <Check className="earned-check" size={18}/>}</section>; })}</div><p className="page-note">隐藏成就只记录在线的成功合成；已发现元素的重复生产也可达成。徽章不会改变生产倍率。</p></>;
 
@@ -751,12 +844,11 @@ export default function App() {
       <p>{techniques[z].description}</p>
       <button type="button" className="secondary-button" onClick={() => beginTrial(z)}>试用{techniques[z].name}<ArrowRight size={15}/></button>
     </div>;
-    const guidedArchive = !discovery && z === 1 && handsOn?.id === 'archive';
     const pendingDiscoveries = discovery && queue.length > 0 ? queue.length : 0;
     const archiveGoal = state?.archived ? state.deposited : archiveUnits(z);
     const splitCalibration = archiveGoal > ARCHIVE_UNITS && isCalibrationSpecimen(z);
     const calibrating = known && splitCalibration && !state.archived && state.deposited < ARCHIVE_UNITS;
-    const stepGoal = calibrating ? ARCHIVE_UNITS : archiveGoal;
+    const stepGoal = known && !state.archived ? nextArchiveGoal(z, state) : archiveGoal;
     const remaining = known ? stepGoal - state.deposited : 0;
     const filing = known ? (state.inventory.gte(remaining) ? remaining : state.inventory.toNumber()) : 0;
     const inventory = known && knowledge ? <div className="inventory-block" role="region" aria-label="元素收录操作">
@@ -764,14 +856,13 @@ export default function App() {
       <div><span>档案累计提交</span><strong>{state.deposited}<small> / {archiveGoal}</small></strong></div>
       <div className="progress"><i style={{ width: `${state.deposited / archiveGoal * 100}%` }}/></div>
       {splitCalibration && <div><span>探索校准</span><strong>{calibrating ? `${state.deposited} / ${ARCHIVE_UNITS}` : '已完成'}</strong></div>}
-      <button className="primary-button full" data-guide-dialog-action={guidedArchive ? '' : undefined}
+      <button className="primary-button full"
         disabled={state.archived || state.inventory.lt(1)} onClick={() => act(e => {
           const submitted = e.deposit(z, false, calibrating ? 'calibration' : 'archive');
           if (submitted > 0 && !saveBlocked) {
             const result = saveLocal(activeSlot.current.id, e.state);
             if (!result.ok) setMessage(result.message);
           }
-          if (guidedArchive && state.archived) setDialog(null);
         })}>
         {state.archived ? <><Check size={16}/>周期表已永久点亮</> : <><ArrowDownToLine size={16}/>提交 {filing} 单位至{calibrating ? '校准' : '档案'}</>}
       </button>
@@ -779,16 +870,10 @@ export default function App() {
         `${calibrating ? '校准样本计入档案。' : ''}累计提交 ${archiveGoal} 份，自动激活元素能力。`}</p>
     </div> : null;
     const specimen = known ? specimenImageStyle(z) : undefined;
-    if (discovery && handsOn) return <Modal title={`新元素发现 · ${info.name}`} guided onClose={() => setDialog(null)}>
-      <p className="guided-dialog-note">{z === 2
-        ? '你合成了第一份氦（He）。周期表已经记录这次发现。点击「继续引导」，试试实验室的限时增益。'
-        : `你发现了${info.name}（${info.symbol}）。点击「继续引导」，返回实验室。`}</p>
+    if (discovery && z === 2 && handsOn) return <Modal title={`新元素发现 · ${info.name}`} onClose={() => setDialog(null)}>
+      <p className="guided-dialog-note">你合成了第一份氦（He）。接下来可以试试实验室的限时增益。</p>
       {trialOffer}
       <button className="primary-button full" data-guide-dialog-action onClick={() => setDialog(null)}>继续引导<ArrowRight size={16}/></button>
-    </Modal>;
-    if (guidedArchive) return <Modal title="收录氢（H）" guided onClose={() => setDialog(null)}>
-      <p className="guided-dialog-note">点击高亮的提交按钮。累计提交 {ARCHIVE_UNITS} 份氢，就会点亮周期表里的 H，并自动激活它的能力。</p>
-      {inventory}
     </Modal>;
     return <Modal title={discovery ? `新元素发现 · ${info.name}` : `${info.name} · ${info.english}`} onClose={() => setDialog(null)}><div className="element-card-hero"><div className={`large-element ${state?.archived ? 'archived' : ''}`} style={{ '--element': info.color } as CSSProperties}><span>{z}</span><strong>{info.symbol}</strong><small>{info.english}</small><i>{info.mass || '—'}</i></div>{specimen ? <div className="specimen" role="img" style={specimen} aria-label={info.specimenDescription}/> : known && z > XENON_ELEMENT ? <AtomicSpecimen info={info}/> : <div className="locked-specimen"><LockKeyhole size={32}/><p>{z > PLAYABLE_ELEMENTS ? '未来研究目标' : '等待首次发现'}</p></div>}</div><div className="knowledge-status"><span className={state?.archived ? 'accent' : ''}>{state?.archived ? '✓ 已正式收录' : known ? '已发现 · 尚未收录' : z > PLAYABLE_ELEMENTS ? `v${GAME_VERSION} 版本锁定` : '未发现'}</span><span>第 {z} 号元素</span></div>{discovery && pendingDiscoveries === 0 && <div className="discovery-queue"><span>查看档案期间，已知元素和资源继续产出。</span><button className="secondary-button" onClick={() => setDialog(null)}>知道了，继续探索</button></div>}{trialOffer}{inventory}{pendingDiscoveries > 0 && <div className="discovery-queue" role="status"><span>还有 {pendingDiscoveries} 项新发现待查看</span><button className="secondary-button" onClick={() => setDialog(null)}>查看下一个发现</button></div>}{known && <ElementAbility z={z} archived={state.archived}/>}<AtomicFacts info={info} known={known}/>{known && knowledge ? <><div className="knowledge-body"><h3>{knowledge.title}</h3><p>{knowledge.fact}</p><h4>电子与性质</h4><p>{ATOMIC_PROFILES[z]?.chemistry}</p><h4>主要用途</h4><p>{knowledge.application}</p><FurtherScience info={info}/><h4>实验进展</h4><p>{knowledge.unlock}</p></div><dl className="element-history"><div><dt>首次发现</dt><dd>{clock(state.firstDiscoveredAt || 0)} · {state.firstDiscoveredReactor ? `${REACTORS[state.firstDiscoveredReactor - 1].roman} 级` : z > XENON_ELEMENT ? '加速环探测舱' : '初始样本'}</dd></div><div><dt>累计获得</dt><dd>{fmt(state.totalProduced)} 单位</dd></div></dl><p className="specimen-caption">{info.specimenDescription}{z === 10 && '（图为放电发光示意，常温常压下氖气无色。）'}{z >= 21 && z <= XENON_ELEMENT && '（图为样本外观示意。）'}</p><p className="science-note">{SCIENCE_NOTE} <a href={baikeUrl(info.name)} target="_blank" rel="noreferrer">百度百科 ↗</a></p></> : <div className="locked-copy"><p>{z > PLAYABLE_ELEMENTS ? z === 118 ? '鿫是《通往118》的长期终点。未来版本中，“100 个 Og”将代表 100 次成功合成且确认的事件记录，并非长期储存的普通气体。' : `它属于未来的旅程。v${GAME_VERSION} 已开放 1—56 号元素（H–Ba）；57–118 号为后续研究目标。` : z === CAESIUM_ELEMENT ? '完成加速环全环试束后，在大厅进行铯研究。' : z === BARIUM_ELEMENT ? '收录铯后，在加速大厅用氪样本研究钡。' : `依次发现元素后，你将有机会与${info.name}相遇。当前下一个新元素是 ${element(Math.min(PLAYABLE_ELEMENTS, max + 1)).symbol}。`}</p><button className="secondary-button full" onClick={() => setDialog(null)}>返回实验室</button></div>}</Modal>;
   }
@@ -798,7 +883,7 @@ export default function App() {
 
   const inLab = tab === 'lab' || tab === 'accelerator' || tab === 'projects';
   return <>
-  <div className={`app-shell${inLab ? ' scene-shell' : ''}`} inert={intro || undefined}>
+  <div className={`app-shell${inLab ? ' scene-shell' : ''}`} inert={intro || undefined} data-reduced-motion={s.settings.reducedMotion}>
     {inLab ? <main className="scene-main">
       {tab === 'accelerator' ? <Suspense fallback={<div className="lab-scene">{sceneHud()}</div>}>
         <Accelerator key={slotId} state={s} hud={sceneHud()} notices={notices()} onExit={() => goToTab('lab')}
@@ -814,23 +899,27 @@ export default function App() {
           onChange={id => goToTab('projects', id)} onExit={() => goToTab('lab')}
           onConstruction={() => { goToTab('lab'); setDrawer('projects'); }}
           onStart={z => act(e => e.startSpectrumScan(z))} onClaim={() => act(e => e.claimSpectrumScan())}
+          onCalibrate={lines => act(e => e.calibrateNeonSpectrum(lines))}
           onAssign={z => act(e => e.setSeparationTarget(z))}
           onRelease={() => { if (act(e => e.releaseStationPulse())) goToTab('lab'); }}/>
       </Suspense> : lab()}
-    </main> : <><header className="site-header">{brand()}<nav className="main-nav" aria-label="主导航">{tabs.map(t => <button key={t.id} data-guide-target={t.id} className={tab === t.id ? 'active' : ''} onClick={() => goToTab(t.id)}><t.icon size={17}/><span>{t.name}</span><small>{t.en}</small>{t.id === 'research' && ((max >= MODULES.feed.unlock && !s.modules.feed) || REACTORS.some(t => max >= t.unlock && !s.reactors[t.id - 1].built)) && <i className="nav-dot"/>}</button>)}</nav><div className="header-right"><span className="save-label"><ShieldCheck size={14}/>{saveStatus}</span><button className="icon-button" aria-label="存档与设置" onClick={openSaves}><Settings2 size={19}/></button></div></header><main>{tab !== 'guide' && <section className="resource-bar" aria-label="实验室资源"><div className="main-resource"><span className="resource-label"><Zap size={14}/>碰撞能</span><div className="coin-value" data-testid="coins">{fmt(s.coins)}</div><p className="resource-income">收入 <strong>+{fmt(totalIncome)}</strong><small> /秒</small></p></div><div className="resource-item"><span>总实验速度</span><strong>{fmt(totalRate)}<small>次/秒</small></strong></div><div className="resource-item"><span>研究数据</span><strong>{fmt(s.data)}<small>点</small></strong></div><div className="resource-item progress-resource"><span>收集进度</span><strong>{archived}<small>/{PLAYABLE_ELEMENTS} 收录</small><em>{max}/{PLAYABLE_ELEMENTS} 发现</em></strong><progress className="collection-progress" aria-label="元素收集进度" max={PLAYABLE_ELEMENTS} value={archived}/></div></section>}{notices()}<div className="tab-content" key={tab}>{tab === 'research' ? research() : tab === 'achievements' ? achievements() : tab === 'guide' ? <><div className="guide-replay"><button className="secondary-button" onClick={replayTutorial}><RotateCcw size={15}/>{canResumeGuide ? '继续新手引导' : '新建存档体验引导'}</button></div><Suspense fallback={<p role="status">正在打开教程…</p>}><Tutorial onPlay={() => goToTab('lab')}/></Suspense></> : stats()}</div><footer><span><Atom size={15}/>ROAD TO 118<span className="footer-divider"/>从两颗氢原子开始的旅程</span><button className="text-button" onClick={() => goToTab('guide')}>教程<ArrowRight size={13}/></button></footer></main></>}
+    </main> : <><header className="site-header">{brand()}<nav className="main-nav" aria-label="主导航">{tabs.map(t => <button key={t.id} data-guide-target={t.id} className={tab === t.id ? 'active' : ''} onClick={() => goToTab(t.id)}><t.icon size={17}/><span>{t.name}</span><small>{t.en}</small>{t.id === 'research' && <ActionBadge ready={researchAvailable}/>}</button>)}</nav><div className="header-right"><span className="save-label"><ShieldCheck size={14}/>{saveStatus}</span><button className="icon-button" aria-label="存档与设置" onClick={openSaves}><Settings2 size={19}/></button></div></header><main>{tab !== 'guide' && <section className="resource-bar" aria-label="实验室资源"><div className="main-resource"><span className="resource-label"><Zap size={14}/>碰撞能</span><div className="coin-value" data-testid="coins">{fmt(s.coins)}</div><p className="resource-income">收入 <strong>+{fmt(totalIncome)}</strong><small> /秒</small></p></div><div className="resource-item"><span>总实验速度</span><strong>{fmt(totalRate)}<small>次/秒</small></strong></div><div className="resource-item"><span>研究数据</span><strong>{fmt(s.data)}<small>点</small></strong></div><div className="resource-item progress-resource"><span>收集进度</span><strong>{archived}<small>/{PLAYABLE_ELEMENTS} 收录</small><em>{max}/{PLAYABLE_ELEMENTS} 发现</em></strong><progress className="collection-progress" aria-label="元素收集进度" max={PLAYABLE_ELEMENTS} value={archived}/></div></section>}{notices()}{guidePill}<div className="tab-content" key={tab}>{tab === 'research' ? research() : tab === 'achievements' ? achievements() : tab === 'guide' ? <><div className="guide-replay"><button className="secondary-button" onClick={replayTutorial}><RotateCcw size={15}/>{canResumeGuide ? '继续新手引导' : '新建存档体验引导'}</button></div><Suspense fallback={<p role="status">正在打开教程…</p>}><Tutorial onPlay={() => goToTab('lab')}/></Suspense></> : stats()}</div><footer><span><Atom size={15}/>ROAD TO 118<span className="footer-divider"/>从两颗氢原子开始的旅程</span><button className="text-button" onClick={() => goToTab('guide')}>教程<ArrowRight size={13}/></button></footer></main></>}
     <div className="toast-stack" aria-live="polite">{toasts.filter(t => tab !== 'guide' && Date.now() - t.time < 6500).slice(-3).map(t => <div className={`toast ${t.kind}`} key={t.id}>{t.kind === 'achievement' ? <Trophy size={17}/> : t.kind === 'archive' ? <BookOpen size={17}/> : <Sparkles size={17}/>}<span>{t.text}</span></div>)}</div><input ref={importInput} type="file" accept=".json,application/json" className="sr-only" aria-label="导入游戏存档" onChange={e => { void importSave(e.target.files?.[0]); }}/>
-    {!intro && !dialog && queue.length === 0 && <OpeningSpotlight key={slotId} step={spotlight} total={SPOTLIGHT_LENGTH}
+    {!handsOn && !intro && !dialog && queue.length === 0 && <OpeningSpotlight key={slotId} step={spotlight} total={SPOTLIGHT_LENGTH}
       reduced={s.settings.reducedMotion} onBegin={() => {
         if (destination === 'table') goToTab('lab');
         act(e => e.beginOpening());
       }}
-      onSkip={skipSpotlight} onManageSaves={openSaves} onFinish={dismissGuide}/>}
+      onSkip={skipSpotlight} onManageSaves={openSaves}/>}
     {dropsVisible && <PulseDrops drop={engine.pulseDrop} boost={boost} reduced={s.settings.reducedMotion}
       onCollect={id => act(e => e.collectPulseDrop(id))}/>}
     {dialog?.kind === 'element' && elementDialog(dialog.z, dialog.discovery)}
     {dialog?.kind === 'settings' && <Modal title="存档与实验室设置" onClose={() => setDialog(null)}>
       <SavedGames slots={slots} activeId={slotId} error={slotError} onCreate={() => changeSave('create')} onSwitch={id => changeSave('switch', id)} onDelete={id => changeSave('delete', id)}/>
-      <div className="settings-list"><label><span><strong>碰撞音效</strong><small>播放碰撞、回波与释放电芯的声音</small></span><input type="checkbox" checked={s.settings.collisionSound} onChange={e => act(() => { s.settings.collisionSound = e.target.checked; })}/></label><label><span><strong>科学记数法</strong><small>关闭时显示中文大数单位，超过载后自动使用科学记数法</small></span><input type="checkbox" checked={s.settings.scientific} onChange={e => act(() => { s.settings.scientific = e.target.checked; })}/></label><label><span><strong>减少动态效果</strong><small>降低粒子运动，保留全部游戏功能</small></span><input type="checkbox" checked={s.settings.reducedMotion} onChange={e => act(() => { s.settings.reducedMotion = e.target.checked; })}/></label></div>{saveBlocked && rawSave !== undefined && <button className="secondary-button full" onClick={exportRawSave}><Download size={17}/>导出原始旧档</button>}<div className="save-actions"><button className="secondary-button" onClick={exportSave}><Download size={17}/>导出存档</button><button className="secondary-button" onClick={() => importInput.current?.click()}><Upload size={17}/>导入存档</button></div><button className="primary-button full" onClick={saveCurrent}>{saveBlocked ? '备份旧档并保存当前进度' : '立即保存'}</button><p className="science-note">进度保存在当前浏览器，每 12 秒自动保存。导入会替换正在使用的档位。</p></Modal>}
+      <div className="settings-list">
+        <label><span><strong>游戏音效</strong><small>碰撞、回波、释放电芯与切换标签的声音</small></span><input type="checkbox" aria-label="游戏音效" checked={s.settings.collisionSound} onChange={e => setAudioSetting('collisionSound', e.target.checked)}/></label>
+        <label><span><strong>背景音乐</strong></span><input type="checkbox" aria-label="背景音乐" checked={s.settings.backgroundMusic} onChange={e => setAudioSetting('backgroundMusic', e.target.checked)}/></label>
+        <label><span><strong>科学记数法</strong><small>关闭时显示中文大数单位，超过载后自动使用科学记数法</small></span><input type="checkbox" checked={s.settings.scientific} onChange={e => act(() => { s.settings.scientific = e.target.checked; })}/></label><label><span><strong>减少动态效果</strong><small>降低粒子运动，保留全部游戏功能</small></span><input type="checkbox" checked={s.settings.reducedMotion} onChange={e => act(() => { s.settings.reducedMotion = e.target.checked; })}/></label></div>{saveBlocked && rawSave !== undefined && <button className="secondary-button full" onClick={exportRawSave}><Download size={17}/>导出原始旧档</button>}<div className="save-actions"><button className="secondary-button" onClick={exportSave}><Download size={17}/>导出存档</button><button className="secondary-button" onClick={() => importInput.current?.click()}><Upload size={17}/>导入存档</button></div><button className="primary-button full" onClick={saveCurrent}>{saveBlocked ? '备份旧档并保存当前进度' : '立即保存'}</button><p className="science-note">进度保存在当前浏览器，每 12 秒自动保存。导入会替换正在使用的档位。</p></Modal>}
     {dialog?.kind === 'complete' && <Modal title="H–Xe 全收集完成。" onClose={() => setDialog(null)}><div className="completion-emblem"><span>54</span><strong>Xe</strong><small>XENON / 氙</small><i><Check size={17}/>{XENON_ELEMENT} / {XENON_ELEMENT} 已收录</i></div><p className="completion-text">从两颗氢原子，到 H–Xe 五十四格完整档案。<br/>下一站是加速大厅的铯研究。</p><div className="end-stats"><div><span>全收集时间</span><strong>{clock(s.stats.completedAt || 0)}</strong></div><div><span>氙收录时间</span><strong>{s.stats.xeCompletedAt === null ? '—' : clock(s.stats.xeCompletedAt)}</strong></div><div><span>已点亮元素</span><strong>{XENON_ELEMENT} / {XENON_ELEMENT}</strong></div></div><p className="science-note">全环试束完成后即可研究第 55 号元素铯。</p><button className="primary-button full" onClick={() => setDialog(null)}>继续我的实验室<ArrowRight size={16}/></button></Modal>}
   </div>
   {intro && <LaunchIntro reduced={s.settings.reducedMotion} onFinish={finishIntro}/>}

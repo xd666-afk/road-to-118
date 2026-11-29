@@ -5,6 +5,15 @@ import { D } from '../../game/numbers';
 import { serialize } from '../../game/save';
 const KEY = 'road-to-118.save.v1';
 
+test('tapping the opening background immediately reveals the welcome panel', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/');
+  const opening = page.getByRole('region', { name: '游戏开场' });
+  await opening.click({ position: { x: 24, y: 36 } });
+  await expect(opening).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '欢迎来到《通往118》' })).toBeVisible();
+});
+
 test('an existing player can skip and start a separate guided save', async ({ page }) => {
   const s = createState(701); s.coins = D(10); s.reactors[0].discoveryHazard = 100000;
   await page.addInitScript(({key,text}) => { if (!localStorage.getItem(key)) localStorage.setItem(key,text); }, {key:KEY,text:serialize(s)});
@@ -80,7 +89,7 @@ test('the last onboarding step is the sole guidance on desktop and phone, then h
   await expect(page.locator('[data-z="1"]')).toContainText('已收录');
 });
 
-test('calcium recommendation preserves the 20th milestone without ending the H–Xe version', async ({page})=>{
+test('calcium recommendation completes calibration before formal archiving', async ({page})=>{
   const s=createState(703);s.elements.forEach((x,i)=>{x.discovered=i<20;});
   s.reactors.forEach((r,i)=>{r.built=i<5;r.target=2;r.discoveryHazard=100000;});
   s.modules.feed=s.modules.reaction=true;s.automation.feed=false;s.automation.reaction=true;
@@ -90,12 +99,14 @@ test('calcium recommendation preserves the 20th milestone without ending the H�
   await page.goto('/');
   await openLabPanel(page, 'next');
   await expect(page.getByRole('region',{name:'新手实验引导'})).toHaveCount(0);
-  await page.locator('.mission-card').getByRole('button',{name:'生产钙 · 保留第二十号里程碑'}).click();
+  await page.locator('.mission-card').getByRole('button',{name:'生产钙 · 准备 VI 级校准'}).click();
   await openLabPanel(page, 'instrument');
   await expect(page.locator('#reactor-selector')).toHaveValue('5');
   await expect(page.locator('#target')).toHaveValue('20');
   await openLabPanel(page, 'next');
-  await page.locator('.mission-card').getByRole('button',{name:'提交钙的记录'}).click({timeout:20000});
-  await expect(page.locator('.toast-stack')).toContainText('第二十号里程碑');
+  await page.locator('.mission-card').getByRole('button',{name:'提交钙的校准样本'}).click({timeout:20000});
+  await expect(page.locator('.toast-stack')).toContainText('样本校准完成');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openLabPanel(page, 'archive');
+  await expect(page.locator('[data-z="20"]')).toContainText('100/150');
 });

@@ -5,7 +5,11 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { Activity, Database, Zap } from 'lucide-react';
+import { AUTO_PULSE_BURST_RATE } from '../game/config';
 import './manual-pulse.css';
+
+type PulseFeedback = { energy: string; data: string; technique?: string };
 
 export interface ManualPulseProps {
   /** 宿主是否允许手动碰撞。禁用时按钮不可触发，也不会展示任何收益。 */
@@ -13,10 +17,12 @@ export interface ManualPulseProps {
   /** 宿主自己的“减少动态效果”设置；与系统 prefers-reduced-motion 取并集。 */
   reducedMotion: boolean;
   tutorialTarget?: boolean;
+  automaticRate?: number;
   /** 反应容器图片底部的短提示。 */
   label: string;
   /** 每次有效碰撞只调用一次；返回本次真实收益，无法结算时返回 null。 */
-  onPulse: (bearing: number) => { energy: string; data: string; technique?: string } | null;
+  onPulse: (bearing: number) => PulseFeedback | null;
+  onAutomaticPulse: (count: number) => (PulseFeedback & { hits: number }) | null;
 }
 
 const COMBO_WINDOW = 900;
@@ -44,7 +50,7 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
-export default function ManualPulse({ enabled, reducedMotion, tutorialTarget, label, onPulse }: ManualPulseProps) {
+export default function ManualPulse({ enabled, reducedMotion, tutorialTarget, automaticRate, label, onPulse, onAutomaticPulse }: ManualPulseProps) {
   const shell = useRef<HTMLDivElement>(null);
   const fxLayer = useRef<HTMLDivElement>(null);
   const live = useRef<HTMLParagraphElement>(null);
@@ -53,8 +59,36 @@ export default function ManualPulse({ enabled, reducedMotion, tutorialTarget, la
   const contactAnimation = useRef<Animation | null>(null);
   const combo = useRef({ count: 0, at: Number.NEGATIVE_INFINITY, timer: 0 });
   const timers = useRef(new Map<Element, number>());
+  const readoutTimer = useRef(0);
+  const [readout, setReadout] = useState<(PulseFeedback & { hits: number }) | null>(null);
   const systemReduced = useSystemReducedMotion();
   const reduced = reducedMotion || systemReduced;
+  const automaticPulse = useRef((_count: number) => {});
+  automaticPulse.current = count => {
+    if (!automaticRate || !enabled || document.hidden) return;
+    const rect = shell.current?.getBoundingClientRect();
+    if (!rect || !rect.width || !rect.height) return;
+    const gain = onAutomaticPulse(count);
+    if (gain) {
+      spawnEffect(rect.width / 2, rect.height / 2, 1, gain.hits);
+      showReadout({ energy: gain.energy, data: gain.data }, gain.hits);
+    }
+  };
+
+  useEffect(() => {
+    if (!automaticRate || !enabled) return;
+    const interval = automaticRate >= AUTO_PULSE_BURST_RATE ? 250 : 1000 / automaticRate;
+    const hitsPerTick = automaticRate >= AUTO_PULSE_BURST_RATE ? automaticRate / 4 : 1;
+    let pending = 0;
+    const timer = window.setInterval(() => {
+      if (document.hidden) { pending = 0; return; }
+      pending += hitsPerTick;
+      const hits = Math.floor(pending);
+      pending -= hits;
+      automaticPulse.current(hits);
+    }, interval);
+    return () => window.clearInterval(timer);
+  }, [automaticRate, enabled]);
 
   const hintId = 'manual-pulse-hint';
   const reducedId = 'manual-pulse-reduced';
@@ -66,11 +100,14 @@ export default function ManualPulse({ enabled, reducedMotion, tutorialTarget, la
       for (const timer of pending.values()) window.clearTimeout(timer);
       pending.clear();
       if (state.timer) window.clearTimeout(state.timer);
+      window.clearTimeout(readoutTimer.current);
     };
   }, []);
 
   useEffect(() => {
     if (enabled) return;
+    window.clearTimeout(readoutTimer.current);
+    setReadout(null);
     combo.current.count = 0;
     combo.current.at = Number.NEGATIVE_INFINITY;
     if (combo.current.timer) {
@@ -97,20 +134,22 @@ export default function ManualPulse({ enabled, reducedMotion, tutorialTarget, la
     ) ?? null;
   }
 
-  function spawnEffect(x: number, y: number, rect: DOMRect, gain: NonNullable<ReturnType<ManualPulseProps['onPulse']>>, streak: number) {
+  function showReadout(gain: PulseFeedback, hits = 1) {
+    setReadout({ ...gain, hits });
+    window.clearTimeout(readoutTimer.current);
+    readoutTimer.current = window.setTimeout(() => setReadout(null), 1250);
+  }
+
+  function spawnEffect(x: number, y: number, streak: number, hits = 1) {
     const host = fxLayer.current;
     if (!host) return;
 
-    host.querySelector('.is-latest')?.classList.remove('is-latest');
     const group = document.createElement('div');
-    group.className = `mp-fx-group is-latest${reduced ? ' is-reduced' : ''}`;
+    group.className = `mp-fx-group${reduced ? ' is-reduced' : ''}`;
+    if (hits > 1) group.dataset.burst = String(hits);
     group.style.left = `${x}px`;
     group.style.top = `${y}px`;
     group.style.setProperty('--mp-combo', String(Math.min(3, streak - 1)));
-    const textInset = Math.min(58, rect.width / 2);
-    const textX = clamp(x + ((streak % 3) - 1) * 8, textInset, rect.width - textInset);
-    group.style.setProperty('--mp-text-x', `${textX - x}px`);
-    group.style.setProperty('--mp-text-y', `${clamp(y, 12, Math.max(12, rect.height - 62)) - y}px`);
 
     const core = document.createElement('i');
     core.className = 'mp-core';
@@ -132,23 +171,6 @@ export default function ManualPulse({ enabled, reducedMotion, tutorialTarget, la
       sparks.append(spark);
     }
     group.append(sparks);
-
-    const gains = document.createElement('span');
-    gains.className = 'mp-gains';
-    const energy = document.createElement('b');
-    energy.className = 'mp-gain mp-gain--energy';
-    energy.textContent = `+${gain.energy} 碰撞能`;
-    const data = document.createElement('b');
-    data.className = 'mp-gain mp-gain--data';
-    data.textContent = `+${gain.data} 数据`;
-    gains.append(energy, data);
-    if (gain.technique) {
-      const special = document.createElement('b');
-      special.className = 'mp-gain mp-gain--technique';
-      special.textContent = gain.technique;
-      gains.prepend(special);
-    }
-    group.append(gains);
 
     host.append(group);
     while (host.childElementCount > MAX_EFFECTS && host.firstElementChild) {
@@ -203,7 +225,8 @@ export default function ManualPulse({ enabled, reducedMotion, tutorialTarget, la
       live.current.textContent = `碰撞 +${gain.energy} 碰撞能，+${gain.data} 数据。${gain.technique ?? ''}`;
     }
 
-    spawnEffect(point.x, point.y, rect, gain, state.count);
+    spawnEffect(point.x, point.y, state.count);
+    showReadout(gain);
   }
 
   const describedBy = reduced ? `${hintId} ${reducedId}` : hintId;
@@ -234,6 +257,15 @@ export default function ManualPulse({ enabled, reducedMotion, tutorialTarget, la
     </button>
     <span ref={contact} className="mp-contact" aria-hidden="true"/>
     <div ref={fxLayer} className="mp-fx" aria-hidden="true"/>
+    {readout && enabled && <div className="mp-readout" role="group" aria-label="碰撞读数">
+      <div className="mp-readout-title"><Activity size={13} aria-hidden="true"/>
+        {readout.hits > 1 ? `×${readout.hits} 碰撞` : readout.technique || '碰撞'}
+      </div>
+      <div className="mp-readout-values">
+        <span className="mp-readout-energy" title="碰撞能"><Zap size={12} aria-hidden="true"/>+{readout.energy}<span className="mp-sr"> 碰撞能</span></span>
+        <span className="mp-readout-data" title="研究数据"><Database size={12} aria-hidden="true"/>+{readout.data}<span className="mp-sr"> 数据</span></span>
+      </div>
+    </div>}
     <p ref={live} className="mp-sr" aria-live="polite" aria-atomic="true"/>
     {reduced && <span id={reducedId} className="mp-sr">已根据减少动态效果偏好简化碰撞特效。</span>}
   </div>;
