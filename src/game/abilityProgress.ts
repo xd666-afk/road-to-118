@@ -4,14 +4,19 @@ import { eventRate, probability } from './economy';
 import { Big, D } from './numbers';
 import { projectBonus, separationBonus, spectrumReward } from './projects';
 import type { GameState, ReactorState } from './types';
+import { variantById } from '../data/variants';
 
-export function abilityBonuses(progress: { elements: readonly { archived: boolean }[] }): Record<AbilityChannel, number> {
+export function abilityBonuses(progress: { elements: readonly { archived: boolean }[]; variants?: readonly string[] }): Record<AbilityChannel, number> {
   const bonuses = { energy: 0, data: 0, production: 0 };
   progress.elements.forEach((element, index) => {
     if (!element.archived) return;
     const ability = getElementAbility(index + 1);
     if (ability) bonuses[ability.channel] += ability.percent;
   });
+  for (const id of progress.variants ?? []) {
+    const variant = variantById(id);
+    if (variant) bonuses[variant.channel] += variant.percent;
+  }
   return bonuses;
 }
 

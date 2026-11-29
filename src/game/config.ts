@@ -1,5 +1,5 @@
 import type { Module, Upgrade } from './types';
-export const GAME_VERSION = '0.19.0';
+export const GAME_VERSION = '0.20.0';
 /** Conventional reactors cover H–Xe. The separate accelerator covers Cs–Ba. */
 export const XENON_ELEMENT = 54;
 export const CAESIUM_ELEMENT = 55;

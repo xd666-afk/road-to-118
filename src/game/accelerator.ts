@@ -1,6 +1,7 @@
 import { BARIUM_ELEMENT, CAESIUM_ELEMENT, XENON_ELEMENT, archiveUnits } from './config';
 import { finiteNumber } from './numbers';
 import type { GameState } from './types';
+import { hasUnobservedVariant } from './variants';
 
 export const acceleratorSegments = [
   { name: '东段 · 探测区', z: 10, data: 7_500, work: '铺设首段束管，安装磁铁和探测舱。' },
@@ -26,7 +27,7 @@ export function restoreAccelerator(state: GameState, raw: unknown): GameState['a
   const runTarget = 'runTarget' in raw ? raw.runTarget : CAESIUM_ELEMENT;
   const runRemaining = 'runRemaining' in raw ? raw.runRemaining : undefined;
   if (!commissioned || (runTarget !== CAESIUM_ELEMENT && runTarget !== BARIUM_ELEMENT) ||
-      !researchUnlocked(state, runTarget) || state.elements[runTarget - 1].archived ||
+      !researchUnlocked(state, runTarget) || (state.elements[runTarget - 1].archived && !hasUnobservedVariant(state, runTarget)) ||
       typeof runRemaining !== 'number' || !(runRemaining >= 0 && runRemaining <= acceleratorSweeps[0])) {
     const work = acceleratorSegments[built];
     const funded = 'funded' in raw ? raw.funded : undefined;
@@ -89,7 +90,8 @@ export function acceleratorReadiness(state: GameState, target: AcceleratorTarget
   const unlocked = researchUnlocked(state, target);
   const supplied = supply.inventory.gte(recipe.units) && state.data.gte(recipe.data);
   const enoughToArchive = specimen.inventory.gte(archiveUnits(target) - specimen.deposited);
+  const variantResearch = specimen.archived && hasUnobservedVariant(state, target);
   const output = acceleratorBatch.output + acceleratorBatch.bonus * (state.accelerator.runLocks ?? 0);
-  return { recipe, supply, specimen, remaining, enoughToArchive, output, ready: state.accelerator.commissioned &&
-    unlocked && supply.discovered && active === undefined && supplied && !specimen.archived && !enoughToArchive };
+  return { recipe, supply, specimen, remaining, enoughToArchive, output, variantResearch, ready: state.accelerator.commissioned &&
+    unlocked && supply.discovered && active === undefined && supplied && (variantResearch || (!specimen.archived && !enoughToArchive)) };
 }

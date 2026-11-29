@@ -156,6 +156,16 @@ export const ELEMENTS: ElementInfo[] = NAMES.map(([symbol, name, english], i) =>
   };
 });
 
+// In-game palette inspired by flame tests (metals) and discharge spectra (noble gases).
+const spectralColors: Readonly<Record<number, string>> = {
+  3: '#ff4d6d', 10: '#ff5e3a', 11: '#ffd15c', 18: '#9e8cff', 19: '#c8a2ff',
+  20: '#ff8844', 29: '#2ef2be', 36: '#b8e4ff', 38: '#ff385c', 54: '#6dc2ff', 56: '#a6f258',
+};
+
+export function spectralColor(z: number): string {
+  return spectralColors[z] ?? element(z).color;
+}
+
 export function element(z: number): ElementInfo {
   const found = ELEMENTS[z - 1];
   if (!found || !Number.isInteger(z)) throw new RangeError(`Unknown atomic number: ${z}`);

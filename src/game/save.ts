@@ -9,6 +9,8 @@ import { restoreSampleContract } from './sampleContract';
 import { restoreExperimentBoard } from './experiments';
 import { restoreAccelerator } from './accelerator';
 import { restoreProjectOperations, restoreProjectProgress } from './projects';
+import { variantById, VARIANTS } from '../data/variants';
+import { VARIANT_DROP_PAUSE, VARIANT_MAX_PITY } from './variants';
 export function serialize(s: GameState, now = Date.now()): string {
   return JSON.stringify({ ...s, savedAt: now, notices: [] });
 }
@@ -51,6 +53,15 @@ export function deserialize(text: string): GameState {
   s.elements.push(...defaults.elements.slice(expectedElements));
   if (!s.elements[0].discovered) throw new Error('存档缺少初始氢元素。');
   const max = s.elements.filter(e => e.discovered).length;
+  if (Array.isArray(raw.variants)) {
+    const ids = new Set(raw.variants);
+    s.variants = VARIANTS.filter(variant => variant.z <= max && ids.has(variant.id)).map(variant => variant.id);
+  }
+  if (Number.isSafeInteger(raw.variantPity) && raw.variantPity >= 0) s.variantPity = Math.min(raw.variantPity, VARIANT_MAX_PITY);
+  if (Number.isInteger(raw.variantRng) && raw.variantRng >= 0 && raw.variantRng <= 0xffffffff) s.variantRng = raw.variantRng;
+  if (typeof raw.variantNextRollAt === 'number' && raw.variantNextRollAt >= s.elapsed && raw.variantNextRollAt <= s.elapsed + VARIANT_DROP_PAUSE) {
+    s.variantNextRollAt = raw.variantNextRollAt;
+  }
   const preparation = discoveryPreparation(max + 1);
   s.discoveryWait = raw.discoveryWait === undefined ? preparation : num(raw.discoveryWait, preparation);
   s.reactors = raw.reactors.map((r: any, i: number) => {
@@ -110,6 +121,7 @@ export function deserialize(text: string): GameState {
     s.settings.scientific = raw.settings.scientific === true; s.settings.reducedMotion = raw.settings.reducedMotion === true; s.settings.guideDismissed = raw.settings.guideDismissed === true;
     s.settings.collisionSound = raw.settings.collisionSound === true;
     s.settings.backgroundMusic = raw.settings.backgroundMusic !== false;
+    s.settings.labTicker = raw.settings.labTicker !== false;
     s.settings.handsOnGuide = raw.settings.handsOnGuide === true || (raw.settings.handsOnGuide === undefined && !!raw.firstRun);
     s.settings.mix = Array.isArray(raw.settings.mix) ? [...new Set<number>(raw.settings.mix.filter((z: unknown) => typeof z === 'number' && Number.isInteger(z) && z >= 1 && z <= max))].slice(0, PLAYABLE_ELEMENTS) : [1];
     if (!s.settings.mix.length) s.settings.mix = [1];

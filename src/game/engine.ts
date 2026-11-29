@@ -13,6 +13,7 @@ import { canTryTechnique, ECHO_EXTRA_DATA_MULTIPLIER, ECHO_HITS, LITHIUM_CHARGE,
 import { advanceSampleContract, assignedToSample, isSampleAnswer, isSampleRoute, sampleAnswer, sampleReady, SAMPLE_GUESS_BONUS, SAMPLE_ROUTES, type SampleAnswer, type SampleRoute } from './sampleContract';
 import { availableIndustryUpgrade, EXPERIMENT_SECONDS, experimentProduction, industryUpgradePrice, isOfferAvailable, nextExperimentRound, NEXT_EXPERIMENT_SECONDS, productionPlans, type ExperimentBoard, type ExperimentOffer } from './experiments';
 import { knownReactorSample, NEON_CALIBRATION_REWARD, NEON_REFERENCE_LINES, projectBonus, projects, pulseStationLimits, researchCampusUnlocked, researchContribution, separationBonus, separationCost, SPECTRAL_SAMPLES, SPECTRAL_SECONDS, spectrumReward, STATION_SURGE, type ProjectId } from './projects';
+import { canRollVariant, hasUnobservedVariant, rollVariant } from './variants';
 
 export function createState(seed = Date.now() >>> 0, now = Date.now()): GameState {
   const s: GameState = {
@@ -23,8 +24,9 @@ export function createState(seed = Date.now() >>> 0, now = Date.now()): GameStat
     moduleLevels: { feed: 1, reaction: 1, allocation: 1, autoPulse: 1 },
     automation: { feed: false, reaction: false, allocation: false, autoPulse: false, reserve: D(100), mode: 'custom', target: 1, feedScope: 'latest', allocationScope: 'all' },
     stats: { events: D(0), produced: D(0), earned: D(0), peak: D(0), builds: 1, purchases: 0, lastEvent: '实验室已准备就绪', neonCompletedAt: null, calciumCompletedAt: null, xeCompletedAt: null, completedAt: null, milestones: {} },
-    achievements: [], settings: { scientific: false, reducedMotion: false, collisionSound: true, backgroundMusic: true, guideDismissed: false, handsOnGuide: false, mix: [1] },
+    achievements: [], settings: { scientific: false, reducedMotion: false, collisionSound: true, backgroundMusic: true, guideDismissed: false, handsOnGuide: false, mix: [1], labTicker: true },
     notices: [], noticeSeq: 0,
+    variants: [], variantPity: 0,
     accelerator: { built: 0, commissioned: false },
     projects: { spectroscopy: { built: 0, funded: 0 }, separation: { built: 0, funded: 0 }, pulse: { built: 0, funded: 0 } },
     projectOperations: { pulseCharge: 0, pulseHits: 0 },
@@ -265,8 +267,8 @@ export class Engine {
 
   claimAcceleratorRun(target: AcceleratorTarget): boolean {
     const s = this.state;
-    const { specimen, remaining, output } = acceleratorReadiness(s, target);
-    if (!s.accelerator.commissioned || remaining !== 0 || specimen.archived) return false;
+    const { specimen, remaining, output, variantResearch } = acceleratorReadiness(s, target);
+    if (!s.accelerator.commissioned || remaining !== 0 || (specimen.archived && !variantResearch)) return false;
     s.accelerator = { built: s.accelerator.built, commissioned: true };
     const discovered = specimen.discovered;
     if (!discovered) {
@@ -276,6 +278,7 @@ export class Engine {
     }
     this.storeSamples(target, D(output));
     this.notify(discovered ? 'info' : 'discovery', `探测舱已确认 ${output} 份${element(target).name}样本`, target);
+    if (variantResearch) this.observeVariant([target], true);
     return true;
   }
 
@@ -449,6 +452,10 @@ export class Engine {
     sample.totalProduced = sample.totalProduced.plus(count);
     this.state.stats.produced = this.state.stats.produced.plus(count);
   }
+  private observeVariant(targets: readonly number[], accelerator = false) {
+    const variant = rollVariant(this.state, targets, accelerator);
+    if (variant) this.notify('variant', `观测到稀有变体 · ${variant.symbol} ${variant.name}`, variant.z);
+  }
   canManualPulse(reactorId: number): boolean {
     const r = this.state.reactors[reactorId - 1];
     const step = this.state.firstRun?.step;
@@ -532,6 +539,7 @@ export class Engine {
     this.recordExperiment('pulse', 1);
     if (s.stats.events.gte(1)) this.award('collision');
     if (s.firstRun?.step === 'charge' && s.coins.gte(price(r, 'atoms'))) s.firstRun = { step: 'sample' };
+    this.observeVariant([r.target]);
     return { energy, data, echo, charged, stationCharged, stationBoosted };
   }
 
@@ -716,6 +724,7 @@ export class Engine {
     const bonuses = laboratoryBonuses(s);
     const energyMultiplier = bonuses?.energy ? D(100 + bonuses.energy).div(100) : null;
     const dataMultiplier = bonuses?.data ? D(100 + bonuses.data).div(100) : null;
+    const variantTargets = online && canRollVariant(s) ? new Set<number>() : undefined;
     for (const r of s.reactors) {
       if (!r.built || !r.active) continue;
       const rate = eventRate(r);
@@ -783,9 +792,11 @@ export class Engine {
           if (commission) commission.active.fraction = Math.min(.9999999999999999, fraction.toNumber());
           else r.productionRemainder = fraction;
         }
+        if (variantTargets && count.gt(0) && hasUnobservedVariant(s, target)) variantTargets.add(target);
         this.produce(r, count, online, commission?.offer.z);
       }
     }
+    if (variantTargets?.size) this.observeVariant([...variantTargets]);
     if (online) advanceSampleContract(s, seconds);
     s.stats.peak = Big.max(s.stats.peak, s.coins);
     if (s.modules.feed && s.automation.feed) {

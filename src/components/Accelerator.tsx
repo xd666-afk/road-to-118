@@ -294,14 +294,15 @@ export default function Accelerator({ state, onInvest, onCommission, onResearch,
           aria-pressed={z === target} disabled={active !== undefined && z !== active}
           onClick={() => setResearchSelection(z)}>{element(z).symbol} {element(z).name}</button>)}
       </div>}
-      <p>{research.specimen.archived ? (alignBeam ? '钡已收录，已知元素样本产量加成 +4%。' : '铯已收录，铯钟校时能力已生效。') :
+      <p>{research.specimen.archived && research.remaining === undefined ? (alignBeam ? '钡已收录，已知元素样本产量加成 +4%。' : '铯已收录，铯钟校时能力已生效。') :
         research.remaining === undefined ? `用${material.name}样本校准。自动采样 ${acceleratorBatch.output} 份，${alignBeam ? '对准束流' : '锁定信号'}可增产。` :
         research.remaining > 0 ? (alignBeam ? '把偏差调到 0，立刻推进扫描并额外拿到 5 份。' : '信号稳定时锁定，可跳过余下扫描并多收样本。') :
           `采样完成，可读取 ${research.output} 份${researchName}样本。`}</p>
       <p>收录 {research.specimen.deposited} / {research.specimen.archived ? research.specimen.deposited : archiveUnits(target)} · 库存 {format(research.specimen.inventory)} 份</p>
-      {!alignBeam && research.specimen.archived && !state.elements[BARIUM_ELEMENT - 1].archived &&
+      {research.variantResearch && research.remaining === undefined && <p>复扫铯样本，有机会观测到稀有变体。</p>}
+      {!alignBeam && research.specimen.archived && research.remaining === undefined && !state.elements[BARIUM_ELEMENT - 1].archived &&
         <button type="button" className="primary-button full" onClick={() => setResearchSelection(BARIUM_ELEMENT)}>前往钡研究</button>}
-      {!research.specimen.archived && (research.remaining !== undefined ? <>
+      {(!research.specimen.archived || research.variantResearch) && (research.remaining !== undefined ? <>
         <div className="accelerator-signal" data-ready={!alignBeam && signal?.ready}>
           <span>{research.remaining === 0 ? '采样完成' : alignBeam ? '束流扫描' : signal?.ready ? '信号稳定' : '扫描中'}</span>
           <div className="accelerator-sweeps" aria-hidden="true">
@@ -327,7 +328,7 @@ export default function Accelerator({ state, onInvest, onCommission, onResearch,
           aria-disabled={!signal?.ready} onClick={() => { if (onLock()) traceBeam(false); }}>
           <Radio size={17}/><span>锁定信号</span><small>{Math.ceil(research.remaining)} 秒</small>
         </button>}
-      </> : research.enoughToArchive ? <button type="button" className="primary-button full" onClick={() => onArchive(target)}>打开{researchName}档案</button> : <>
+      </> : !research.variantResearch && research.enoughToArchive ? <button type="button" className="primary-button full" onClick={() => onArchive(target)}>打开{researchName}档案</button> : <>
         <ul className="accelerator-costs" aria-label="校准材料">
           <li data-enough={research.supply.inventory.gte(research.recipe.units)}><FlaskConical size={15}/><span>{material.name}样本</span>
             <b>{format(research.supply.inventory)} / {research.recipe.units}</b></li>
@@ -336,7 +337,7 @@ export default function Accelerator({ state, onInvest, onCommission, onResearch,
         </ul>
         <button type="button" className="primary-button full" disabled={!research.ready} onClick={() => {
           if (onResearch(target)) traceBeam();
-        }}>启动{researchName}实验</button>
+        }}>{research.variantResearch ? '复扫铯样本' : `启动${researchName}实验`}</button>
       </>)}
     </aside>}
   </section>;

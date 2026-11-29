@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ImpactKind } from './collisionEffects';
+import { element } from '../data/elements';
 
 const EFFECT_LEVEL = .43;
 const MUSIC_LEVEL = .105;
@@ -16,6 +17,33 @@ const effects: Record<ImpactKind | 'tab', Tone[]> = {
   release: charge,
   tab: [[0, 523.25, 523.25, .076, .047], [.032, 659.25, 659.25, .071, .033]],
 };
+
+type Sound = keyof typeof effects | 'milestone' | 'variant';
+const PENTATONIC = [0, 2, 4, 7, 9];
+
+function elementTones(kind: Sound, z?: number): Tone[] {
+  const step = z ? PENTATONIC[(z - 1) % PENTATONIC.length] : 0;
+  const root = 261.63 * 2 ** (step / 12);
+  if (kind === 'milestone' || kind === 'variant') {
+    const intervals = kind === 'variant' ? [0, 7, 16] : [0, 4, 12];
+    return intervals.map((interval, index) => {
+      const hz = root * 2 ** (interval / 12);
+      return [index * .082, hz, hz, .36, .085 - index * .012, index ? 'sine' : 'triangle'];
+    });
+  }
+  if (!z || kind === 'tab') return effects[kind];
+  const category = element(z).category;
+  const airy = category === 'noble';
+  const bright = category === 'nonmetal' || category === 'halogen' || category === 'metalloid';
+  const fundamental = airy || bright ? root : root / 2;
+  const lift = kind === 'charged' || kind === 'release' ? 2 : 1;
+  const harmonic = airy ? 2 : bright ? 2 ** (7 / 12) : 2;
+  return [
+    [0, fundamental * lift, fundamental * lift, .09, .10, airy ? 'sine' : 'triangle'],
+    [kind === 'echo' ? .065 : .009, fundamental * harmonic * lift, fundamental * harmonic * lift, airy ? .16 : .10, .045],
+    ...(airy ? [[.025, fundamental * 2 ** (7 / 12) * lift, fundamental * 2 ** (7 / 12) * lift, .125, .028] as Tone] : []),
+  ];
+}
 
 function playTone(context: AudioContext, output: AudioNode, now: number, [delay, from, to, duration, level, shape = 'sine']: Tone) {
   const start = now + delay;
@@ -36,7 +64,9 @@ function playTone(context: AudioContext, output: AudioNode, now: number, [delay,
 export function useGameAudio(effectsEnabled: boolean, musicEnabled: boolean) {
   const runtime = useRef<{ context: AudioContext; effectsGain: GainNode } | null>(null);
   const musicBuffer = useRef<AudioBuffer | null>(null);
-  const lastPlayed = useRef({ collision: -Infinity, tab: -Infinity });
+  const lastPlayed = useRef({ collision: -Infinity, tab: -Infinity, chime: -Infinity });
+  const effectsAllowed = useRef(effectsEnabled);
+  effectsAllowed.current = effectsEnabled;
   const [unlocked, setUnlocked] = useState(false);
 
   const ready = useCallback(async () => {
@@ -137,17 +167,17 @@ export function useGameAudio(effectsEnabled: boolean, musicEnabled: boolean) {
     };
   }, [musicEnabled, unlocked]);
 
-  function play(kind: ImpactKind | 'tab') {
-    if (!effectsEnabled) return;
+  const play = useCallback((kind: Sound, z?: number) => {
+    if (!effectsAllowed.current) return;
     void ready().then(audio => {
-      if (!audio || audio !== runtime.current || audio.context.state !== 'running') return;
-      const group = kind === 'tab' ? 'tab' : 'collision';
+      if (!effectsAllowed.current || !audio || audio !== runtime.current || audio.context.state !== 'running') return;
+      const group = kind === 'tab' ? 'tab' : kind === 'milestone' || kind === 'variant' ? 'chime' : 'collision';
       const now = audio.context.currentTime;
-      if (now - lastPlayed.current[group] < .073) return;
+      if (now - lastPlayed.current[group] < (group === 'chime' ? .2 : .073)) return;
       lastPlayed.current[group] = now;
-      for (const tone of effects[kind]) playTone(audio.context, audio.effectsGain, now, tone);
+      for (const tone of elementTones(kind, z)) playTone(audio.context, audio.effectsGain, now, tone);
     });
-  }
+  }, [ready]);
 
   return { play, unlock: ready };
 }

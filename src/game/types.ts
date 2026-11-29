@@ -14,7 +14,7 @@ export type AllocationScope = 'all' | 'calibration';
 export type Module = 'feed' | 'reaction' | 'allocation' | 'autoPulse';
 export interface ElementState { discovered: boolean; inventory: Amount; deposited: number; archived: boolean; firstDiscoveredAt: number | null; firstDiscoveredReactor: number | null; totalProduced: Amount; }
 export interface ReactorState { id: number; built: boolean; active: boolean; target: number; exploring: boolean; job: ReactorJob; upgrades: Record<Upgrade, number>; events: Amount; discoveryHazard: number; productionRemainder: Amount; eventRemainder: Amount; }
-export interface Notice { id: number; kind: 'discovery' | 'archive' | 'achievement' | 'milestone' | 'complete' | 'info'; text: string; z?: number; }
+export interface Notice { id: number; kind: 'discovery' | 'archive' | 'achievement' | 'milestone' | 'complete' | 'info' | 'variant'; text: string; z?: number; }
 export type OpeningStep = 'start' | 'charge' | 'sample' | 'explore';
 export type FirstRun = { step: 'welcome' | OpeningStep | 'free' } | { step: 'helium'; remaining: number };
 export interface GameState {
@@ -30,8 +30,12 @@ export interface GameState {
     /** Full H–Xe collection, not the calcium milestone and not a claim about 118. */
     completedAt: number | null; milestones: Record<string, number>;
   };
-  achievements: string[]; settings: { scientific: boolean; reducedMotion: boolean; collisionSound: boolean; backgroundMusic: boolean; guideDismissed: boolean; handsOnGuide: boolean; mix: number[] };
+  achievements: string[]; settings: { scientific: boolean; reducedMotion: boolean; collisionSound: boolean; backgroundMusic: boolean; guideDismissed: boolean; handsOnGuide: boolean; mix: number[]; labTicker?: boolean };
   notices: Notice[]; noticeSeq: number;
+  variants?: string[];
+  variantPity?: number;
+  variantRng?: number;
+  variantNextRollAt?: number;
   firstRun?: FirstRun;
   pulseBoost?: PulseBoost;
   pulseTech: { echoHits: number; lithium: number; tried: TechniqueElement[] };
